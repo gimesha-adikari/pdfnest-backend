@@ -31,7 +31,7 @@ func SeedSiteContent() {
 			Feature2Title:       "High-Capacity Processing",
 			Feature2Description: "Higher unit allowances across 3-hour, daily, and monthly windows for demanding workloads.",
 			Feature3Title:       "Isolated Sandbox",
-			Feature3Description: "Secure processing sandboxes compile your document jobs and clear data after completion.",
+			Feature3Description: "Cloud processing runs in isolated jobs. File retention varies by tool; see Privacy & Security for details.",
 
 			SearchPlaceholder:      "Search tool modules (e.g., merge, watermark, encrypt)...",
 			SearchScopeSuffix:      "tools matching search matrix scope",
@@ -112,9 +112,9 @@ func SeedSiteContent() {
 
 		TrialText: "7-day free trial",
 
-		SecurityTitle:    "Your files stay completely private",
+		SecurityTitle:    "How we handle your files",
 		SecuritySubtitle: "Document security is built into the core architecture.",
-		SecurityTags:     "Temporary processing,Secure transfers,Automatic cleanup,No permanent storage",
+		SecurityTags:     "Secure transfers,Many tools run in your browser,Cleanup of temporary files,Retention varies by tool",
 
 		CtaGuestTitle: "Create a free account and start using Platen PDF today.",
 
@@ -154,7 +154,7 @@ func SeedSiteContent() {
     },
     {
         "q":"Are my files stored?",
-        "a":"No. Files are processed temporarily in ephemeral sandboxes and automatically deleted after processing."
+        "a":"It depends on the tool. Many tools run in your browser by default and do not upload your file. For cloud processing, file retention varies by tool. Studio session files and exports can remain after processing (exports for up to 24 hours), and cleanup may be delayed."
     }
 ]`,
 	}
@@ -169,7 +169,7 @@ func SeedSiteContent() {
 			HeroTag:             "About Platen PDF",
 			HeroTitle:           "Built For Modern PDF Workflows",
 			HeroDescription:     "Platen PDF combines powerful PDF tools, visual workspaces, and secure cloud processing into a single platform. Whether you're editing a document, creating a portfolio, preparing reports, or managing complex PDF workflows, Platen PDF helps you work faster and smarter.",
-			StatsJson:           `[{"value":"39+","label":"PDF Tools"},{"value":"100%","label":"Privacy First"},{"value":"Free","label":"Plan Available"},{"value":"Pro","label":"High-Capacity Plans"}]`,
+			StatsJson:           `[{"value":"39+","label":"PDF Tools"},{"value":"7","label":"Tool Categories"},{"value":"Free","label":"Plan Available"},{"value":"Pro","label":"High-Capacity Plans"}]`,
 			SectionTitle:        "What Makes Platen PDF Different",
 			SectionSubtitle:     "More than a PDF converter. A complete PDF workspace.",
 			HighlightsJson:      `[{"title":"PDF Tools","description":"Merge, split, compress, convert, secure, and organize PDFs with fast and reliable tools built for everyday work.","icon_type":"file"},{"title":"Virtual Document Studio","description":"Manage pages, watermarks, metadata, merging, compression, and document workflows from a single workspace.","icon_type":"layers"},{"title":"Interactive Canvas","description":"Design PDFs visually using drag-and-drop positioning, scaling controls, layer management, and visual editing.","icon_type":"pen"}]`,
@@ -180,7 +180,7 @@ func SeedSiteContent() {
 			CanvasDescription:   "Design PDFs visually using drag-and-drop tools. Position images, manage layers, resize content, and create custom page layouts before exporting.",
 			CanvasFeaturesJson:  `["Drag & drop editing","Layer management","Position controls","Custom layouts","Professional PDF exports"]`,
 			SecurityTitle:       "Privacy & Security",
-			SecurityDescription: "Your files remain yours. Documents are processed securely, used only for the requested operation, and automatically removed after processing. We design Platen PDF around simplicity, security, and performance without unnecessary complexity.",
+			SecurityDescription: "Your files remain yours. Cloud file retention varies by tool. Studio session files and exports can remain after processing; cleanup may be delayed. We design Platen PDF around simplicity, security, and performance without unnecessary complexity.",
 			RoadmapTitle:        "Looking Ahead",
 			RoadmapDescription:  "Platen PDF continues to evolve with new tools, workspaces, and automation features.",
 			RoadmapJson:         `["Advanced OCR","Team Workspaces","Batch Processing","Workflow Automation","Template Library","AI Assisted PDF Tools"]`,
