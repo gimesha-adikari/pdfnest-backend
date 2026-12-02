@@ -269,7 +269,7 @@ func (ctrl *Controller) ExportData(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to export data"})
 	}
 
-	filename := fmt.Sprintf("pdfnest-account-data-%s.json", userID)
+	filename := fmt.Sprintf("platen-account-data-%s.json", userID)
 	c.Set("Content-Type", "application/json")
 	c.Attachment(filename)
 	return c.Send(body)
