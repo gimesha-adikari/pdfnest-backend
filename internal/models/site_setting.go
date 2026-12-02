@@ -174,16 +174,17 @@ var subscribePageContentAllowedFields = map[string]struct{}{
 // being persisted into the singleton subscribe-page content record.
 func (SubscribePageContent) FilterUpdatePayload(src map[string]interface{}) map[string]interface{} {
 	if src == nil {
-		return map[string]interface{}{"updatedAt": time.Now()}
+		return map[string]interface{}{}
 	}
 
-	out := make(map[string]interface{}, len(subscribePageContentAllowedFields)+1)
+	out := make(map[string]interface{}, len(subscribePageContentAllowedFields))
 	for key, value := range src {
 		if _, ok := subscribePageContentAllowedFields[key]; ok {
 			out[key] = value
 		}
 	}
-	out["updatedAt"] = time.Now()
+	// UpdatedAt is managed by GORM; adding it here would produce a duplicate
+	// "updated_at" assignment and a 500 from PostgreSQL.
 	return out
 }
 

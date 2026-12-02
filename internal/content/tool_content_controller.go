@@ -7,10 +7,14 @@ import (
 	"pdfnest-backend/internal/models"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
 )
+
+// maxBadgeLength is the longest accepted tool badge, in characters.
+const maxBadgeLength = 24
 
 type ToolController struct{}
 
@@ -117,6 +121,12 @@ func normalizeMapKeys(rawMap map[string]interface{}) map[string]interface{} {
 			} else {
 				normalized["featuresJson"] = v
 			}
+		case "badge":
+			if strVal, ok := v.(string); ok {
+				normalized["badge"] = strings.TrimSpace(strVal)
+			} else {
+				normalized["badge"] = v
+			}
 		case "isnew":
 			normalized["isNew"] = v
 		case "accept":
@@ -139,6 +149,30 @@ func normalizeMapKeys(rawMap map[string]interface{}) map[string]interface{} {
 	}
 
 	return normalized
+}
+
+// toolUpdatableFields are the normalized keys that may be written to an
+// existing tool row. href is the lookup key and id/created_at are immutable, so
+// they are excluded; updated_at is managed by GORM (assigning it here would
+// produce a duplicate SQL assignment). Unknown keys are dropped rather than
+// failing the whole save.
+var toolUpdatableFields = map[string]struct{}{
+	"title": {}, "description": {}, "category": {}, "keywordsJson": {},
+	"seoTitle": {}, "seoDescription": {}, "intent": {}, "relatedJson": {},
+	"faqJson": {}, "featuresJson": {}, "isNew": {}, "accept": {},
+	"multiple": {}, "iconName": {}, "sortOrder": {}, "isActive": {}, "badge": {},
+}
+
+// toolUpdateSet returns only the present, non-null, updatable fields so that
+// absent fields stay unchanged.
+func toolUpdateSet(m map[string]interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(m))
+	for k, v := range m {
+		if _, ok := toolUpdatableFields[k]; ok && v != nil {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func (ctrl *ToolController) GetPublicTools(c *fiber.Ctx) error {
@@ -166,6 +200,29 @@ func validateToolMap(m map[string]interface{}, isCreation bool) error {
 	title, _ := m["title"].(string)
 	if isCreation && strings.TrimSpace(title) == "" {
 		return fmt.Errorf("tool title is mandatory for tool %s", cleanHref)
+	}
+
+	// In update payloads a present-but-empty title or category is rejected
+	// rather than silently blanking a required field (null is dropped as absent).
+	if !isCreation {
+		for _, field := range []string{"title", "category"} {
+			if rawVal, exists := m[field]; exists && rawVal != nil {
+				strVal, ok := rawVal.(string)
+				if !ok || strings.TrimSpace(strVal) == "" {
+					return fmt.Errorf("%s cannot be empty for tool %s", field, cleanHref)
+				}
+			}
+		}
+	}
+
+	if rawBadge, exists := m["badge"]; exists && rawBadge != nil {
+		badge, ok := rawBadge.(string)
+		if !ok {
+			return fmt.Errorf("badge must be a string for tool %s", cleanHref)
+		}
+		if utf8.RuneCountInString(strings.TrimSpace(badge)) > maxBadgeLength {
+			return fmt.Errorf("badge must be at most %d characters for tool %s", maxBadgeLength, cleanHref)
+		}
 	}
 
 	category, _ := m["category"].(string)
@@ -210,14 +267,8 @@ func (ctrl *ToolController) UpdateToolConfiguration(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": validationErr.Error()})
 	}
 
-	updatesMap["updatedAt"] = time.Now()
-
 	if !isCreation {
-		delete(updatesMap, "id")
-		delete(updatesMap, "createdAt")
-		delete(updatesMap, "created_at")
-
-		if err := config.DB.Model(&existing).Updates(updatesMap).Error; err != nil {
+		if err := config.DB.Model(&existing).Updates(toolUpdateSet(updatesMap)).Error; err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": "Failed updating tool specifications"})
 		}
 
@@ -232,7 +283,7 @@ func (ctrl *ToolController) UpdateToolConfiguration(c *fiber.Ctx) error {
 		Title:       updatesMap["title"].(string),
 		Description: "",
 		Category:    "organize",
-		IconName:    "FileText",
+		IconName:    "",
 		IsActive:    true,
 		SortOrder:   0,
 		CreatedAt:   time.Now(),
@@ -274,6 +325,9 @@ func (ctrl *ToolController) UpdateToolConfiguration(c *fiber.Ctx) error {
 	}
 	if mult, ok := updatesMap["multiple"].(bool); ok {
 		newItem.Multiple = mult
+	}
+	if badge, ok := updatesMap["badge"].(string); ok {
+		newItem.Badge = &badge
 	}
 	if icon, ok := updatesMap["iconName"].(string); ok && icon != "" {
 		newItem.IconName = icon
@@ -349,14 +403,8 @@ func (ctrl *ToolController) BulkUpdateToolConfiguration(c *fiber.Ctx) error {
 			cleanHref := normMap["href"].(string)
 			existing, exists := existingMap[cleanHref]
 
-			normMap["updatedAt"] = now
-
 			if exists {
-				delete(normMap, "id")
-				delete(normMap, "createdAt")
-				delete(normMap, "created_at")
-
-				if err := tx.Model(&models.DynamicToolItem{}).Where("id = ?", existing.ID).Updates(normMap).Error; err != nil {
+				if err := tx.Model(&models.DynamicToolItem{}).Where("id = ?", existing.ID).Updates(toolUpdateSet(normMap)).Error; err != nil {
 					return fmt.Errorf("failed updating tool %s: %w", cleanHref, err)
 				}
 				updatedCount++
@@ -366,7 +414,7 @@ func (ctrl *ToolController) BulkUpdateToolConfiguration(c *fiber.Ctx) error {
 					Title:        normMap["title"].(string),
 					Description:  "",
 					Category:     "organize",
-					IconName:     "FileText",
+					IconName:     "",
 					IsActive:     true,
 					SortOrder:    0,
 					KeywordsJson: "[]",
@@ -412,6 +460,9 @@ func (ctrl *ToolController) BulkUpdateToolConfiguration(c *fiber.Ctx) error {
 				}
 				if mult, ok := normMap["multiple"].(bool); ok {
 					newItem.Multiple = mult
+				}
+				if badge, ok := normMap["badge"].(string); ok {
+					newItem.Badge = &badge
 				}
 				if icon, ok := normMap["iconName"].(string); ok && icon != "" {
 					newItem.IconName = icon

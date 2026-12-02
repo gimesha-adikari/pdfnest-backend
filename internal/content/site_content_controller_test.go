@@ -87,7 +87,7 @@ func TestSubscribePageContentFilterUpdatePayload(t *testing.T) {
 	if _, exists := filtered["not_a_real_field"]; exists {
 		t.Fatal("unexpected field should have been filtered out")
 	}
-	if _, exists := filtered["updatedAt"]; !exists {
-		t.Fatal("updatedAt timestamp should have been added")
+	if _, exists := filtered["updatedAt"]; exists {
+		t.Fatal("updatedAt is managed by GORM and must not be injected into the update map")
 	}
 }
