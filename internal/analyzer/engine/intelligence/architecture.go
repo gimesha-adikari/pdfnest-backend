@@ -141,6 +141,19 @@ func moduleOf(filePath string) string {
 	return segs[0]
 }
 
+// moduleOfFile is moduleOf, except that for a Python package under src/ (src/<pkg>/__init__.py
+// exists) the sub-package is used, so src/<pkg>/engine and src/<pkg>/api stay distinct modules.
+func (e *ArchitectureEngine) moduleOfFile(filePath string) string {
+	m := moduleOf(filePath)
+	segs := strings.Split(strings.Trim(filePath, "/"), "/")
+	if strings.HasPrefix(m, "src/") && strings.Count(m, "/") == 1 && len(segs) > 3 {
+		if _, ok := e.graph.Entities["file:"+m+"/__init__.py"]; ok {
+			return m + "/" + segs[2]
+		}
+	}
+	return m
+}
+
 // moduleComponents derives module relationships from resolved import edges only. Nothing is
 // emitted for modules without an import relationship or an exposed route.
 func (e *ArchitectureEngine) moduleComponents() []ArchitectureComponent {
@@ -155,10 +168,10 @@ func (e *ArchitectureEngine) moduleComponents() []ArchitectureComponent {
 		if src == nil || tgt == nil || src.Kind != graph.EntityFile {
 			continue
 		}
-		from := moduleOf(src.Path)
-		to := moduleOf(tgt.Path)
+		from := e.moduleOfFile(src.Path)
+		to := e.moduleOfFile(tgt.Path)
 		if tgt.Kind == graph.EntityDirectory {
-			to = moduleOf(tgt.Path + "/_")
+			to = e.moduleOfFile(tgt.Path + "/_")
 		}
 		if from == to {
 			continue
@@ -177,11 +190,11 @@ func (e *ArchitectureEngine) moduleComponents() []ArchitectureComponent {
 		switch ent.Kind {
 		case graph.EntityRoute:
 			if ent.Path != "" {
-				hasRoutes[moduleOf(ent.Path)] = true
+				hasRoutes[e.moduleOfFile(ent.Path)] = true
 			}
 		case graph.EntityFile:
 			if cat, _ := ent.Properties["category"].(string); cat == "SOURCE" {
-				fileCount[moduleOf(ent.Path)]++
+				fileCount[e.moduleOfFile(ent.Path)]++
 			}
 		}
 	}

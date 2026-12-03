@@ -236,6 +236,9 @@ func (e *Engine) parseFile(
 	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".prisma":
 		return parseTSJSFile(ctx, relPath, content, limits)
 
+	case ".py":
+		return parsePythonFile(ctx, relPath, content, limits)
+
 	default:
 		return &fileASTResult{
 			Diagnostics: []DiagnosticItem{

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,4 +168,52 @@ func noise(n int) string {
 		b[i] = alphabet[r.Intn(len(alphabet))]
 	}
 	return string(b)
+}
+
+type failingTransport struct{ t *testing.T }
+
+func (f failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.t.Errorf("unexpected network call to %s during analysis", r.URL)
+	return nil, fmt.Errorf("network disabled")
+}
+
+func TestPipelinePythonImportsBecomeGraphEdgesWithoutNetwork(t *testing.T) {
+	old := http.DefaultTransport
+	http.DefaultTransport = failingTransport{t}
+	defer func() { http.DefaultTransport = old }()
+
+	res := runZip(t, map[string]string{
+		"pyproject.toml":                  "[project]\nname = \"demo-pkg\"\nrequires-python = \">=3.11\"\n",
+		"src/demo_pkg/__init__.py":        "",
+		"src/demo_pkg/api/__init__.py":    "",
+		"src/demo_pkg/api/views.py":       "\"\"\"import not_real\"\"\"\nimport fastapi\nfrom demo_pkg.engine import core\nfrom ..engine.core import run\n",
+		"src/demo_pkg/engine/__init__.py": "from .core import run\n",
+		"src/demo_pkg/engine/core.py":     "import os\n\ndef run():\n    return os.getcwd()\n",
+		"main.py":                         "from demo_pkg.api import views\n",
+	})
+
+	var imports []string
+	for _, e := range serialized(t, res).Edges {
+		if e.Type == "imports" {
+			imports = append(imports, e.SourceID+"->"+e.TargetID)
+		}
+	}
+	assert.ElementsMatch(t, []string{
+		"file:main.py->file:src/demo_pkg/api/__init__.py",
+		"file:main.py->file:src/demo_pkg/api/views.py",
+		"file:src/demo_pkg/api/views.py->file:src/demo_pkg/engine/__init__.py",
+		"file:src/demo_pkg/api/views.py->file:src/demo_pkg/engine/core.py",
+		"file:src/demo_pkg/engine/__init__.py->file:src/demo_pkg/engine/core.py",
+	}, imports)
+
+	arch, ok := res.Intelligence.Architecture.([]intelligence.ArchitectureComponent)
+	require.True(t, ok)
+	byID := map[string]intelligence.ArchitectureComponent{}
+	for _, c := range arch {
+		byID[c.EntityID] = c
+	}
+	api, ok := byID["dir:src/demo_pkg/api"]
+	require.True(t, ok, "api sub-package should be its own module")
+	assert.Equal(t, []intelligence.ArchitectureDependency{{TargetID: "dir:src/demo_pkg/engine", Imports: 2}}, api.DependsOn)
+	assert.Empty(t, res.Warnings)
 }

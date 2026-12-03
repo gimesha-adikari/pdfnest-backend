@@ -25,7 +25,7 @@ type astOutcome struct {
 	Aliases  map[string]string
 }
 
-var astExts = map[string]bool{".go": true, ".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true, ".cjs": true}
+var astExts = map[string]bool{".py": true, ".go": true, ".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true, ".cjs": true}
 
 // runASTStage parses supported source files with the static AST engine under hard caps. It never
 // fails the job: parse errors, caps and time-budget stops become warnings and partial facts.

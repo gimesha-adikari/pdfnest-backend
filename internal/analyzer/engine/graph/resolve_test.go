@@ -152,3 +152,48 @@ func TestModelsWithoutFrameworkAreNotGraphModels(t *testing.T) {
 	require.Len(t, res.Entities, 1)
 	assert.Equal(t, "User", res.Entities[0].Name)
 }
+
+func TestResolvePythonImports(t *testing.T) {
+	files := map[string]bool{}
+	for _, f := range []string{
+		"main.py",
+		"src/app/__init__.py", "src/app/core.py", "src/app/util.py",
+		"src/app/sub/__init__.py", "src/app/sub/leaf.py",
+		"scripts/run.py", "scripts/helper.py",
+		"backend/svc/__init__.py", "backend/svc/api.py", "backend/svc/models/__init__.py", "backend/svc/models/user.py",
+		"top.py",
+	} {
+		files[f] = true
+	}
+	roots := pythonImportRoots(files)
+	assert.Contains(t, roots, "")
+	assert.Contains(t, roots, "src")
+	assert.Contains(t, roots, "backend") // parent of the top-level package backend/svc
+
+	tests := []struct {
+		name, src, spec, want string
+	}{
+		{"relative sibling module", "src/app/core.py", ".util", "file:src/app/util.py"},
+		{"relative package itself", "src/app/core.py", ".", "file:src/app/__init__.py"},
+		{"relative name that is a submodule", "src/app/core.py", ".util", "file:src/app/util.py"},
+		{"relative parent level", "src/app/sub/leaf.py", "..core", "file:src/app/core.py"},
+		{"relative subpackage init", "src/app/core.py", ".sub", "file:src/app/sub/__init__.py"},
+		{"absolute in src layout", "main.py", "app.core", "file:src/app/core.py"},
+		{"absolute package init", "main.py", "app", "file:src/app/__init__.py"},
+		{"absolute in nested project root", "backend/svc/api.py", "svc.models.user", "file:backend/svc/models/user.py"},
+		{"__init__ re-export package", "backend/svc/api.py", "svc.models", "file:backend/svc/models/__init__.py"},
+		{"repo root module", "scripts/run.py", "top", "file:top.py"},
+		{"script directory sibling", "scripts/run.py", "helper", "file:scripts/helper.py"},
+		{"stdlib is external", "main.py", "os.path", ""},
+		{"third party is external", "main.py", "fastapi", ""},
+		{"missing module", "main.py", "app.nothing", ""},
+		{"sibling name inside a package is not implicit", "src/app/core.py", "util", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := resolvePythonImport(tc.src, tc.spec, files, roots)
+			assert.Equal(t, tc.want != "", ok)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}

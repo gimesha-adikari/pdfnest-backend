@@ -23,6 +23,8 @@ type BuildOptions struct {
 	GoModules []GoModule
 	// Aliases maps an import prefix such as "@/" to a repository-relative directory.
 	Aliases map[string]string
+	// pyRoots are import roots for Python absolute imports; derived from the file set.
+	pyRoots []string
 	// MaxNodes and MaxEdges cap the graph size; zero means unlimited.
 	MaxNodes int
 	MaxEdges int
@@ -69,6 +71,10 @@ func resolveImport(srcFile, spec string, files, dirs map[string]bool, opts Build
 			return "", false
 		}
 		return "", false
+	}
+
+	if strings.HasSuffix(srcFile, ".py") {
+		return resolvePythonImport(srcFile, spec, files, opts.pyRoots)
 	}
 
 	var base string
@@ -160,6 +166,8 @@ func ExtractASTGraph(astFacts *ast.ASTAnalysisResult, inv *inventory.ScopeInvent
 			Provenance: RelationshipProvenance{Kind: RelationshipKindDirect, Detector: "ast_extractor"},
 		})
 	}
+
+	opts.pyRoots = pythonImportRoots(files)
 
 	seen := map[string]bool{}
 	for _, imp := range astFacts.Imports {
@@ -257,4 +265,88 @@ func ExtractHandlerEdges(facts *parsers.AnalysisFacts, astFacts *ast.ASTAnalysis
 		})
 	}
 	return res
+}
+
+// pythonImportRoots lists directories absolute Python imports are resolved against: the
+// repository root, a src/ layout, and the parent of every top-level package (a directory with an
+// __init__.py whose own parent has none), which covers nested projects such as backend/app/.
+func pythonImportRoots(files map[string]bool) []string {
+	roots := map[string]bool{"": true, "src": true}
+	for f := range files {
+		if path.Base(f) != "__init__.py" {
+			continue
+		}
+		pkg := path.Dir(f)
+		if pkg == "." {
+			continue
+		}
+		parent := path.Dir(pkg)
+		if parent == "." {
+			parent = ""
+		}
+		if parent == "" || !files[parent+"/__init__.py"] {
+			roots[parent] = true
+		}
+	}
+	out := make([]string, 0, len(roots))
+	for r := range roots {
+		out = append(out, r)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// resolvePythonImport maps a dotted import to a repository module file (x.py) or package
+// (x/__init__.py). Relative imports resolve by directory level; absolute imports are tried
+// against each import root and, for script-style directories without an __init__.py, the
+// importing file's own directory. Anything that does not match a repository file is external or
+// unknown and yields no edge.
+func resolvePythonImport(src, spec string, files map[string]bool, roots []string) (string, bool) {
+	dots := len(spec) - len(strings.TrimLeft(spec, "."))
+	mod := strings.ReplaceAll(strings.TrimLeft(spec, "."), ".", "/")
+
+	try := func(base string) (string, bool) {
+		p := path.Join(base, mod)
+		if mod == "" {
+			p = path.Clean(base)
+			if p == "." {
+				p = ""
+			}
+		}
+		var cands []string
+		if mod != "" {
+			cands = append(cands, p+".py")
+		}
+		if p == "" {
+			cands = append(cands, "__init__.py")
+		} else {
+			cands = append(cands, p+"/__init__.py")
+		}
+		for _, c := range cands {
+			if files[c] {
+				return "file:" + c, true
+			}
+		}
+		return "", false
+	}
+
+	if dots > 0 {
+		base := path.Dir(src)
+		for i := 1; i < dots; i++ {
+			base = path.Dir(base)
+		}
+		if base == "." {
+			base = ""
+		}
+		return try(base)
+	}
+	for _, r := range roots {
+		if id, ok := try(r); ok {
+			return id, true
+		}
+	}
+	if dir := path.Dir(src); dir != "." && !files[dir+"/__init__.py"] {
+		return try(dir)
+	}
+	return "", false
 }
