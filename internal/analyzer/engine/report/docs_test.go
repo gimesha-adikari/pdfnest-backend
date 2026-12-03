@@ -150,3 +150,11 @@ func TestDocsNeverLeakHostileOrSecretValues(t *testing.T) {
 	assert.NotContains(t, arch, "<script>\n")
 	assert.Equal(t, strings.Count(arch, "```"), strings.Count(arch, "```mermaid")*2, "code fences stay balanced")
 }
+
+func TestDocsIgnoreSetupCommandOrder(t *testing.T) {
+	a := engine.NewEmptyCanonicalResult("a", "demo", engine.SourceTypeZip)
+	a.Setup.RunCommands = []engine.SetupCommand{{Cmd: "go run ./b", Source: "b.go"}, {Cmd: "go run ./a", Source: "a.go"}}
+	b := engine.NewEmptyCanonicalResult("a", "demo", engine.SourceTypeZip)
+	b.Setup.RunCommands = []engine.SetupCommand{a.Setup.RunCommands[1], a.Setup.RunCommands[0]}
+	assert.Equal(t, GenerateDocs(a, nil), GenerateDocs(b, nil))
+}

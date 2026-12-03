@@ -121,7 +121,15 @@ func docReadme(res *engine.CanonicalAnalysisResult, comps []briefArchComponent) 
 		sb.WriteString("\n## Prerequisites\n\n" + strings.Join(pre, "\n") + "\n")
 	}
 	var steps []string
-	add := func(label string, cmds []engine.SetupCommand) {
+	add := func(label string, in []engine.SetupCommand) {
+		// Detection order is not stable between runs; sort so the document is byte-identical.
+		cmds := append([]engine.SetupCommand(nil), in...)
+		sort.SliceStable(cmds, func(i, j int) bool {
+			if cmds[i].Cmd != cmds[j].Cmd {
+				return cmds[i].Cmd < cmds[j].Cmd
+			}
+			return cmds[i].Source < cmds[j].Source
+		})
 		for _, c := range cmds {
 			cmd := docText(c.Cmd, 160)
 			if cmd == "" {
