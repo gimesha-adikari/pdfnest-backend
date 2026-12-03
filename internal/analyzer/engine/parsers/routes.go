@@ -47,8 +47,10 @@ func (e *RouteExtractor) ExtractRoutesDetailed(
 	// Express/Node: any identifier receiver, a path literal starting with "/" and at
 	// least one more argument (the handler). Client-style receivers are excluded below.
 	reExpress := regexp.MustCompile("(?:^|[^\\w$.])([A-Za-z_$][\\w$]*)\\.(get|post|put|delete|patch|options|head|all)\\s*\\(\\s*[\"'`](/[^\"'`]*)[\"'`]\\s*,\\s*([^)]*)")
-	reFastAPI := regexp.MustCompile(`@(?:app|router|api)\.(get|post|put|delete|patch)\s*\(\s*["']([^"']+)["']`)
-	reFlask := regexp.MustCompile(`@(?:app|blueprint|bp)\.route\s*\(\s*["']([^"']+)["'](?:.*methods=\[([^\]]+)\])?`)
+	// Python decorators: any receiver (app, router, users_router, bp ...), decorator form only, and a
+	// literal path starting with "/". A plain function call such as get("/x") never matches.
+	reFastAPI := regexp.MustCompile(`^@([A-Za-z_][\w.]*)\.(get|post|put|delete|patch|options|head)\s*\(\s*["'](/[^"']*)["']`)
+	reFlask := regexp.MustCompile(`^@([A-Za-z_][\w.]*)\.route\s*\(\s*["'](/[^"']*)["'](?:.*methods\s*=\s*\[([^\]]+)\])?`)
 	rePyDef := regexp.MustCompile(`(?:async\s+)?def\s+([a-zA-Z0-9_]+)\s*\(`)
 
 	for _, file := range inv.Files {
@@ -103,6 +105,8 @@ func (e *RouteExtractor) ExtractRoutesDetailed(
 		var pendingDecoratorMethod string
 		var pendingDecoratorPath string
 		var pendingDecoratorLine int
+		var pendingDecoratorRelative bool
+		isPython := strings.HasSuffix(normPath, ".py")
 
 		for scanner.Scan() {
 			lineIdx++
@@ -122,6 +126,7 @@ func (e *RouteExtractor) ExtractRoutesDetailed(
 						LineNumber:      &pendingDecoratorLine,
 						InferredHandler: &handler,
 						AuthRequired:    checkAuthPresence(line),
+						PathRelative:    pendingDecoratorRelative,
 					})
 					pendingDecoratorMethod = ""
 					pendingDecoratorPath = ""
@@ -150,24 +155,30 @@ func (e *RouteExtractor) ExtractRoutesDetailed(
 				}
 			}
 
+			if !isPython {
+				continue
+			}
+
 			// FastAPI
-			if m := reFastAPI.FindStringSubmatch(line); len(m) == 3 {
-				pendingDecoratorMethod = strings.ToUpper(m[1])
-				pendingDecoratorPath = m[2]
+			if m := reFastAPI.FindStringSubmatch(line); len(m) == 4 {
+				pendingDecoratorMethod = strings.ToUpper(m[2])
+				pendingDecoratorPath = m[3]
 				pendingDecoratorLine = lineIdx
+				pendingDecoratorRelative = m[1] != "app"
 				continue
 			}
 
 			// Flask
-			if m := reFlask.FindStringSubmatch(line); len(m) >= 2 {
+			if m := reFlask.FindStringSubmatch(line); len(m) >= 3 {
 				methods := []string{"GET"}
-				if len(m) >= 3 && m[2] != "" {
-					methods = parseFlaskMethods(m[2])
+				if len(m) >= 4 && m[3] != "" {
+					methods = parseFlaskMethods(m[3])
 				}
 				for _, method := range methods {
 					pendingDecoratorMethod = method
-					pendingDecoratorPath = m[1]
+					pendingDecoratorPath = m[2]
 					pendingDecoratorLine = lineIdx
+					pendingDecoratorRelative = m[1] != "app"
 				}
 				continue
 			}

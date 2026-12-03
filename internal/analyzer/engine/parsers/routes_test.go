@@ -228,3 +228,45 @@ func TestExtractRoutes_WarnsAboutSkippedLargeFiles(t *testing.T) {
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0], "skipped 1 source file")
 }
+
+func TestExtractRoutes_PythonDecoratorShape(t *testing.T) {
+	tests := []struct {
+		name     string
+		src      string
+		want     []string
+		relative bool
+	}{
+		{"fastapi app", "@app.get(\"/items\")\ndef items():\n    pass\n", []string{"GET /items"}, false},
+		{"fastapi custom router name", "@users_router.post(\"/users\")\nasync def create():\n    pass\n", []string{"POST /users"}, true},
+		{"fastapi dotted receiver", "@api.v1.delete('/x/{id}')\ndef rm(id):\n    pass\n", []string{"DELETE /x/{id}"}, true},
+		{"flask blueprint with another name", "@admin_bp.route(\"/panel\")\ndef panel():\n    pass\n", []string{"GET /panel"}, true},
+		{"flask app route", "@app.route('/ping')\ndef ping():\n    pass\n", []string{"GET /ping"}, false},
+		{"flask methods", "@site.route(\"/form\", methods=[\"POST\"])\ndef form():\n    pass\n", []string{"POST /form"}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := extractFromSource(t, "app/views.py", tc.src)
+			assert.ElementsMatch(t, tc.want, routeKeys(got))
+			for _, r := range got {
+				assert.Equal(t, tc.relative, r.PathRelative)
+				require.NotNil(t, r.InferredHandler)
+			}
+		})
+	}
+
+	negatives := map[string]string{
+		"plain function call":          "result = get(\"/x\")\n",
+		"call without decorator form":  "client.get(\"/items\")\n",
+		"decorator without leading /":  "@app.get(\"items\")\ndef f():\n    pass\n",
+		"decorator on non-route name":  "@cache.memoize(\"/x\")\ndef f():\n    pass\n",
+		"decorator path is a variable": "@router.get(PATH)\ndef f():\n    pass\n",
+	}
+	for name, src := range negatives {
+		t.Run("negative "+name, func(t *testing.T) {
+			assert.Empty(t, extractFromSource(t, "app/views.py", src))
+		})
+	}
+	t.Run("negative decorator form outside python", func(t *testing.T) {
+		assert.Empty(t, extractFromSource(t, "src/x.ts", "@app.get(\"/x\")\nclass A {}\n"))
+	})
+}
