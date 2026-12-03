@@ -3,6 +3,7 @@ package graph
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"pdfnest-backend/internal/analyzer/engine"
@@ -18,6 +19,30 @@ type ExtractionResult struct {
 }
 
 func ptrInt(i int) *int { return &i }
+
+// ensureAncestorDirs creates directory entities (and dir -> child dir "contains" edges) for
+// dirPath and all its ancestors, once each. The inventory lists files only, so without this the
+// file "contains" edges would point at directories that do not exist.
+func ensureAncestorDirs(res *ExtractionResult, dirEntities map[string]*GraphEntity, dirPath string) {
+	for p := dirPath; p != "." && p != "" && p != "/"; p = filepath.ToSlash(filepath.Dir(p)) {
+		if _, ok := dirEntities[p]; ok {
+			break
+		}
+		ent := &GraphEntity{ID: "dir:" + p, Kind: EntityDirectory, Name: filepath.Base(p), Path: p}
+		res.Entities = append(res.Entities, ent)
+		dirEntities[p] = ent
+		if parent := filepath.ToSlash(filepath.Dir(p)); parent != "." && parent != "" && parent != "/" {
+			res.Edges = append(res.Edges, &GraphEdge{
+				ID:         fmt.Sprintf("edge:contains:dir:%s:dir:%s", parent, p),
+				SourceID:   "dir:" + parent,
+				TargetID:   "dir:" + p,
+				Type:       "contains",
+				Confidence: engine.EpistemicConfidenceConfirmed,
+				Provenance: RelationshipProvenance{Kind: RelationshipKindDirect, Detector: "inventory_extractor"},
+			})
+		}
+	}
+}
 
 func ExtractInventoryEntitiesAndEdges(inv *inventory.ScopeInventory, facts *parsers.AnalysisFacts) *ExtractionResult {
 	res := &ExtractionResult{}
@@ -41,8 +66,10 @@ func ExtractInventoryEntitiesAndEdges(inv *inventory.ScopeInventory, facts *pars
 				Name: filepath.Base(f.RelPath),
 				Path: f.RelPath,
 			}
-			res.Entities = append(res.Entities, ent)
-			dirEntities[f.RelPath] = ent
+			if _, exists := dirEntities[f.RelPath]; !exists {
+				res.Entities = append(res.Entities, ent)
+				dirEntities[f.RelPath] = ent
+			}
 			continue
 		}
 
@@ -60,8 +87,16 @@ func ExtractInventoryEntitiesAndEdges(inv *inventory.ScopeInventory, facts *pars
 		res.Entities = append(res.Entities, ent)
 
 		// CONTAINS edge from parent dir to file
-		dirPath := filepath.Dir(f.RelPath)
+		dirPath := filepath.ToSlash(filepath.Dir(f.RelPath))
+		if dirPath == "." {
+			if _, ok := dirEntities["."]; !ok {
+				root := &GraphEntity{ID: "dir:.", Kind: EntityDirectory, Name: "(root)", Path: "."}
+				res.Entities = append(res.Entities, root)
+				dirEntities["."] = root
+			}
+		}
 		if dirPath != "." && dirPath != "" {
+			ensureAncestorDirs(res, dirEntities, dirPath)
 			parentID := fmt.Sprintf("dir:%s", dirPath)
 			edgeID := fmt.Sprintf("edge:contains:%s:%s", parentID, id)
 			res.Edges = append(res.Edges, &GraphEdge{
@@ -191,6 +226,9 @@ func ExtractRouteEntitiesAndEdges(facts *parsers.AnalysisFacts) *ExtractionResul
 				"method": route.Method,
 			},
 		}
+		if route.InferredHandler != nil && *route.InferredHandler != "" {
+			ent.Properties["handler"] = *route.InferredHandler
+		}
 		res.Entities = append(res.Entities, ent)
 
 		fileID := fmt.Sprintf("file:%s", route.SourceFile)
@@ -230,6 +268,10 @@ func ExtractModelEntitiesAndEdges(astFacts *ast.ASTAnalysisResult) *ExtractionRe
 	}
 	
 	for _, model := range astFacts.ModelStructures {
+		// The parsers report every struct; only those with a detected ORM framework are data models.
+		if model.Framework == "" {
+			continue
+		}
 		modelID := fmt.Sprintf("model:%s:%s", model.SourceFile, model.Name)
 		ent := &GraphEntity{
 			ID:   modelID,
@@ -276,7 +318,7 @@ func ExtractConfigEntitiesAndEdges(facts *parsers.AnalysisFacts) *ExtractionResu
 		res.Entities = append(res.Entities, ent)
 
 		for _, ref := range env.References {
-			fileID := fmt.Sprintf("file:%s", ref)
+			fileID := "file:" + stripLineSuffix(ref)
 			edgeID := fmt.Sprintf("edge:configures:%s:%s", envID, fileID)
 			res.Edges = append(res.Edges, &GraphEdge{
 				ID:       edgeID,
@@ -365,4 +407,14 @@ func ExtractDeploymentEntitiesAndEdges(facts *parsers.AnalysisFacts) *Extraction
 	}
 
 	return res
+}
+
+// stripLineSuffix turns "path/file.go:42" into "path/file.go".
+func stripLineSuffix(ref string) string {
+	if i := strings.LastIndex(ref, ":"); i > 0 {
+		if _, err := strconv.Atoi(ref[i+1:]); err == nil {
+			return ref[:i]
+		}
+	}
+	return ref
 }

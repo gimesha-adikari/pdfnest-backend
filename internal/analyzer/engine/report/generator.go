@@ -108,6 +108,24 @@ func GenerateMarkdownReport(res *engine.CanonicalAnalysisResult) string {
 				sb.WriteString(fmt.Sprintf("| **%s** | `%s` | `%s` | %d |\n", comp.Tier, comp.EntityID, comp.Confidence, len(comp.Evidence)))
 			}
 			sb.WriteString("\n")
+			wroteDeps := false
+			for _, comp := range archList {
+				if len(comp.DependsOn) == 0 {
+					continue
+				}
+				if !wroteDeps {
+					sb.WriteString("**Module dependencies (resolved imports):**\n\n")
+					wroteDeps = true
+				}
+				parts := make([]string, 0, len(comp.DependsOn))
+				for _, d := range comp.DependsOn {
+					parts = append(parts, fmt.Sprintf("`%s` (%d)", d.TargetID, d.Imports))
+				}
+				sb.WriteString(fmt.Sprintf("- `%s` -> %s\n", comp.EntityID, strings.Join(parts, ", ")))
+			}
+			if wroteDeps {
+				sb.WriteString("\n")
+			}
 		}
 	}
 	if !hasArch {
@@ -444,9 +462,16 @@ func GenerateMarkdownReport(res *engine.CanonicalAnalysisResult) string {
 
 	// Section 19: Limitations / Confidence
 	sb.WriteString("## 19. Limitations / Confidence\n\n")
+	if len(res.Warnings) > 0 {
+		sb.WriteString("**Analysis notes:**\n\n")
+		for _, w := range res.Warnings {
+			sb.WriteString(fmt.Sprintf("- %s\n", w))
+		}
+		sb.WriteString("\n")
+	}
 	sb.WriteString("- **Epistemic Confidence Framework:** Findings are strictly tagged as `CONFIRMED` (directly proven by manifests/AST), `STRONGLY_INFERRED` (high-confidence heuristic matches), or `WEAKLY_INFERRED` (indirect signal).\n")
 	sb.WriteString("- **Deterministic Analysis:** Analysis is 100% reproducible and operates fail-closed on local repository source trees.\n")
-	sb.WriteString("- **Language Resolution Boundary:** Go, TypeScript, JavaScript, Python, Rust, and Dockerfiles are supported with native AST and manifest extractors.\n")
+	sb.WriteString("- **Language Resolution Boundary:** Go, TypeScript and JavaScript get source-level import and symbol extraction; other languages (including Python) are covered by manifests, file inventory and route detection only.\n")
 
 	return sb.String()
 }

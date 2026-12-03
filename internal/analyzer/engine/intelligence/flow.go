@@ -1,8 +1,17 @@
 package intelligence
 
 import (
+	"sort"
+
 	"pdfnest-backend/internal/analyzer/engine"
 	"pdfnest-backend/internal/analyzer/engine/graph"
+)
+
+const (
+	// maxFlowDepth bounds how many hops a flow follows from its entry point.
+	maxFlowDepth = 4
+	// maxFlows bounds the number of flows for very large repositories.
+	maxFlows = 300
 )
 
 type FlowStep struct {
@@ -28,27 +37,35 @@ func NewExecutionFlowEngine(g *graph.RelationshipGraph) *ExecutionFlowEngine {
 func (e *ExecutionFlowEngine) Analyze() []ExecutionFlow {
 	flows := make([]ExecutionFlow, 0)
 
-	// Find entrypoints (e.g., routes)
+	// Find entrypoints (e.g., routes), in a stable order
+	routeIDs := make([]string, 0)
 	for id, entity := range e.graph.Entities {
 		if entity.Kind == graph.EntityRoute {
-			flow := ExecutionFlow{
-				ID:    "flow_" + id,
-				Steps: make([]FlowStep, 0),
-			}
-			visited := make(map[string]bool)
-			e.trace(id, &flow, visited)
+			routeIDs = append(routeIDs, id)
+		}
+	}
+	sort.Strings(routeIDs)
+	for _, id := range routeIDs {
+		if len(flows) >= maxFlows {
+			break
+		}
+		flow := ExecutionFlow{
+			ID:    "flow_" + id,
+			Steps: make([]FlowStep, 0),
+		}
+		visited := make(map[string]bool)
+		e.trace(id, &flow, visited, 0)
 
-			if len(flow.Steps) > 0 {
-				flows = append(flows, flow)
-			}
+		if len(flow.Steps) > 0 {
+			flows = append(flows, flow)
 		}
 	}
 
 	return flows
 }
 
-func (e *ExecutionFlowEngine) trace(currentID string, flow *ExecutionFlow, visited map[string]bool) {
-	if visited[currentID] {
+func (e *ExecutionFlowEngine) trace(currentID string, flow *ExecutionFlow, visited map[string]bool, depth int) {
+	if depth >= maxFlowDepth || visited[currentID] {
 		return // Cycle detection
 	}
 	visited[currentID] = true
@@ -59,6 +76,9 @@ func (e *ExecutionFlowEngine) trace(currentID string, flow *ExecutionFlow, visit
 		conf := engine.EpistemicConfidenceWeaklyInferred
 
 		switch edge.Type {
+		case graph.RelHandledBy:
+			action = "Handled By"
+			conf = edge.Confidence
 		case graph.RelCalls:
 			action = "Calls"
 			conf = engine.EpistemicConfidenceConfirmed
@@ -84,7 +104,7 @@ func (e *ExecutionFlowEngine) trace(currentID string, flow *ExecutionFlow, visit
 				TargetID:   edge.TargetID,
 				Confidence: conf,
 			})
-			e.trace(edge.TargetID, flow, visited)
+			e.trace(edge.TargetID, flow, visited, depth+1)
 		}
 	}
 }

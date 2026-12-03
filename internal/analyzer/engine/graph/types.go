@@ -80,6 +80,8 @@ const (
 	RelImports    RelationType = "imports"
 	RelImplements RelationType = "implements"
 	RelExposes    RelationType = "exposes"
+	// RelHandledBy links a route to the function that serves it.
+	RelHandledBy RelationType = "handled_by"
 
 	// Inferred relationships
 	RelCalls        RelationType = "calls"

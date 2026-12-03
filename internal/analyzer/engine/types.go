@@ -328,4 +328,6 @@ type CanonicalAnalysisResult struct {
 	Provenance    Provenance            `json:"provenance"`
 	Intelligence  *IntelligenceAnalysis `json:"intelligence,omitempty"`
 	AI            any                   `json:"ai,omitempty"`
+	// Warnings are short, content-free notes about skipped or capped analysis (paths and counts only).
+	Warnings []string `json:"warnings,omitempty"`
 }

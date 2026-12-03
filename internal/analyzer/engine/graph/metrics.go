@@ -13,6 +13,9 @@ type GraphMetrics struct {
 	CycleCount                 int                         `json:"cycleCount"`
 	OrphanEntityCount          int                         `json:"orphanEntityCount"`
 	LanguageResolutionCoverage map[string]LanguageCoverage `json:"languageResolutionCoverage"`
+	// DroppedEntities and DroppedEdges count items left out because a graph size cap was reached.
+	DroppedEntities int `json:"droppedEntities,omitempty"`
+	DroppedEdges    int `json:"droppedEdges,omitempty"`
 }
 
 func ComputeGraphMetrics(g *RelationshipGraph) *GraphMetrics {

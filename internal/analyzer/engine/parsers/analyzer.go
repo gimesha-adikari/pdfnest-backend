@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"pdfnest-backend/internal/analyzer/engine"
 	"pdfnest-backend/internal/analyzer/engine/inventory"
@@ -54,15 +55,15 @@ func AnalyzeRepositoryFacts(
 		absPath := filepath.Join(rootDir, file.RelPath)
 		content, err := os.ReadFile(absPath)
 		if err != nil {
-			allWarnings = append(allWarnings, fmt.Sprintf("failed to read manifest %s: %v", file.RelPath, err))
+			allWarnings = append(allWarnings, fmt.Sprintf("could not read manifest %s", file.RelPath))
 			continue
 		}
 
 		res, err := registry.ParseManifest(file.RelPath, content)
 		if err == nil && res != nil {
 			manifestResults = append(manifestResults, res)
-			if len(res.Warnings) > 0 {
-				allWarnings = append(allWarnings, res.Warnings...)
+			for _, w := range res.Warnings {
+				allWarnings = append(allWarnings, manifestWarning(file.RelPath, w))
 			}
 		}
 	}
@@ -174,4 +175,13 @@ func maskFactValues(runtimeDeps, devDeps []engine.DependencyItem, techs []engine
 			list[i].Label = MaskSensitiveText(list[i].Label)
 		}
 	}
+}
+
+// manifestWarning names the manifest and keeps only the leading clause of the parser message
+// (for example "malformed package.json"), dropping any decoder detail that could echo file content.
+func manifestWarning(relPath, msg string) string {
+	if i := strings.Index(msg, ":"); i > 0 {
+		msg = msg[:i]
+	}
+	return fmt.Sprintf("%s: %s", relPath, strings.TrimSpace(msg))
 }

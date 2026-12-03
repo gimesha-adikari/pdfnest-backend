@@ -198,8 +198,22 @@ func ExecutePipeline(
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	// Static source analysis (bounded; never fails the job)
+	if onProgress != nil {
+		onProgress(StatusAnalyzing, 80, "Analyzing source relationships")
+	}
+	astOut := runASTStage(ctx, sandbox.RootPath, inv)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
 	// Build Semantic Graph
-	relGraph, graphMetrics, err := graph.BuildRelationshipGraph(ctx, inv, nil, facts)
+	relGraph, graphMetrics, err := graph.BuildRelationshipGraphWithOptions(ctx, inv, astOut.Facts, facts, graph.BuildOptions{
+		GoModules: graph.GoModulesFromFacts(facts),
+		Aliases:   astOut.Aliases,
+		MaxNodes:  GraphMaxNodes,
+		MaxEdges:  GraphMaxEdges,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("relationship graph construction failed: %w", err)
 	}
@@ -273,6 +287,14 @@ func ExecutePipeline(
 	res.StructureTree = asciiTree
 	res.Graph = relGraph.Serialize()
 	res.GraphMetrics = graphMetrics
+
+	// Content-free analysis notes: manifest warnings, skipped/capped files, stage stops.
+	notes := append([]string{}, facts.Warnings...)
+	notes = append(notes, astOut.Warnings...)
+	if graphMetrics != nil && (graphMetrics.DroppedEntities > 0 || graphMetrics.DroppedEdges > 0) {
+		notes = append(notes, fmt.Sprintf("graph size cap reached: %d node(s) and %d edge(s) were left out", graphMetrics.DroppedEntities, graphMetrics.DroppedEdges))
+	}
+	res.Warnings = capWarnings(notes)
 
 	// Aggregate all canonical Evidence records across entities, edges, and technologies
 	evidenceMap := make(map[string]engine.Evidence)
@@ -409,4 +431,23 @@ func SafeRepositoryName(raw string) string {
 		name = name[:80]
 	}
 	return name
+}
+
+// capWarnings removes duplicates and limits the list length.
+func capWarnings(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, w := range in {
+		w = strings.TrimSpace(w)
+		if w == "" || seen[w] {
+			continue
+		}
+		seen[w] = true
+		out = append(out, w)
+	}
+	if len(out) > MaxResultWarnings {
+		extra := len(out) - MaxResultWarnings
+		out = append(out[:MaxResultWarnings], fmt.Sprintf("%d more note(s) not shown", extra))
+	}
+	return out
 }

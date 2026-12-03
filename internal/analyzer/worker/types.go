@@ -25,6 +25,26 @@ const (
 	JobVersion1                     = "1.0.0"
 )
 
+// Static source-analysis (AST) stage caps. Measured on this repository set the stage
+// needs 0.1-1.7 s and under 60 MB allocated for up to 730 files, so these leave wide
+// headroom while keeping the stage far below DefaultJobTimeout.
+const (
+	// ASTMaxFiles is the most source files parsed per job; later files (in path order) are skipped.
+	ASTMaxFiles = 5000
+	// ASTMaxFileBytes is the largest single source file parsed.
+	ASTMaxFileBytes = 512 * 1024
+	// ASTTimeBudget is the total wall-clock time the AST stage may use.
+	ASTTimeBudget = 15 * time.Second
+	// ASTMinRemainingForStage is the time that must remain before the job deadline for the
+	// AST stage to start, so graph building, scoring and finalizing can still finish.
+	ASTMinRemainingForStage = 30 * time.Second
+	// GraphMaxNodes and GraphMaxEdges cap the relationship graph; symbols are dropped first.
+	GraphMaxNodes = 50000
+	GraphMaxEdges = 200000
+	// MaxResultWarnings caps the warnings list carried in the result.
+	MaxResultWarnings = 50
+)
+
 var (
 	// ErrInvalidJob is returned when an analyzer job has missing or malformed fields.
 	ErrInvalidJob = errors.New("worker: invalid or malformed analyzer job")
