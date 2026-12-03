@@ -119,6 +119,8 @@ func AnalyzeRepositoryFacts(
 	// 7. Generate setup commands
 	setupInfo := generateSetupInfo(rootDir, inv, manifestResults)
 
+	maskFactValues(runtimeDeps, devDeps, technologies, &setupInfo)
+
 	return &AnalysisFacts{
 		Manifests:    manifestResults,
 		RuntimeDeps:  runtimeDeps,
@@ -138,4 +140,38 @@ func scopeOrDefault(d DependencyRecord, fallback string) string {
 		return d.Scope
 	}
 	return fallback
+}
+
+// maskFactValues hides URL credentials and secret-looking query values in every free-text
+// value that originates from repository content: dependency specifiers (for example
+// git+https://user:token@host/repo), setup commands, prerequisites and evidence snippets.
+func maskFactValues(runtimeDeps, devDeps []engine.DependencyItem, techs []engine.TechnologyItem, setup *engine.SetupInfo) {
+	for i := range runtimeDeps {
+		runtimeDeps[i].Version = MaskSensitiveText(runtimeDeps[i].Version)
+	}
+	for i := range devDeps {
+		devDeps[i].Version = MaskSensitiveText(devDeps[i].Version)
+	}
+	for i := range techs {
+		if techs[i].Version != nil {
+			v := MaskSensitiveText(*techs[i].Version)
+			techs[i].Version = &v
+		}
+		for j := range techs[i].Evidence {
+			techs[i].Evidence[j].Detail = MaskSensitiveText(techs[i].Evidence[j].Detail)
+			if techs[i].Evidence[j].Snippet != nil {
+				sn := MaskSensitiveText(*techs[i].Evidence[j].Snippet)
+				techs[i].Evidence[j].Snippet = &sn
+			}
+		}
+	}
+	for i := range setup.Prerequisites {
+		setup.Prerequisites[i] = MaskSensitiveText(setup.Prerequisites[i])
+	}
+	for _, list := range [][]engine.SetupCommand{setup.InstallCommands, setup.RunCommands, setup.BuildCommands} {
+		for i := range list {
+			list[i].Cmd = MaskSensitiveText(list[i].Cmd)
+			list[i].Label = MaskSensitiveText(list[i].Label)
+		}
+	}
 }

@@ -132,6 +132,7 @@ func parseEnvTemplateFile(absPath string, relPath string, varMap map[string]*eng
 				if inferred == engine.EnvVarSecret {
 					rawVal = ""
 				}
+				rawVal = MaskSensitiveText(rawVal)
 				if rawVal != "" {
 					val = &rawVal
 				}
@@ -177,12 +178,7 @@ func recordEnvRef(name string, relPath string, lineNum int, varMap map[string]*e
 
 func inferEnvType(name string, sampleValue string) engine.EnvVarType {
 	upper := strings.ToUpper(name)
-	if strings.Contains(upper, "SECRET") ||
-		strings.Contains(upper, "PASSWORD") ||
-		strings.Contains(upper, "TOKEN") ||
-		strings.Contains(upper, "KEY") ||
-		strings.Contains(upper, "AUTH") ||
-		strings.Contains(upper, "PRIVATE") {
+	if isSecretEnvName(name) {
 		return engine.EnvVarSecret
 	}
 
@@ -198,7 +194,8 @@ func inferEnvType(name string, sampleValue string) engine.EnvVarType {
 	if strings.Contains(upper, "PORT") ||
 		strings.Contains(upper, "TIMEOUT") ||
 		strings.Contains(upper, "COUNT") ||
-		strings.Contains(upper, "LIMIT") {
+		strings.Contains(upper, "LIMIT") ||
+		strings.HasSuffix(upper, "_TTL") {
 		return engine.EnvVarNumber
 	}
 
