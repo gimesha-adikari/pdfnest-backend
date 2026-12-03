@@ -98,6 +98,10 @@ type ApiRouteItem struct {
 	LineNumber      *int    `json:"lineNumber"`
 	InferredHandler *string `json:"inferredHandler"`
 	AuthRequired    bool    `json:"authRequired"`
+	// PathRelative is true when Path is relative to a router whose mount prefix
+	// is not visible in the same file (for example a router passed in as a
+	// parameter). The real public path may carry an additional prefix.
+	PathRelative bool `json:"pathRelative,omitempty"`
 }
 
 // EnvVarType describes the inferred data type of an environment variable.

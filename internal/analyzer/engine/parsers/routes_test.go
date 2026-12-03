@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"pdfnest-backend/internal/analyzer/engine"
 	"pdfnest-backend/internal/analyzer/engine/inventory"
 )
 
@@ -78,4 +79,152 @@ api.Get("/v1/tasks/:id", getTaskHandler)
 
 	// Verify Fiber routes
 	assert.True(t, routeMap["GET /v1/tasks/:id"])
+}
+
+func extractFromSource(t *testing.T, relPath, content string) []engine.ApiRouteItem {
+	t.Helper()
+	dir := t.TempDir()
+	abs := filepath.Join(dir, relPath)
+	require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0755))
+	require.NoError(t, os.WriteFile(abs, []byte(content), 0644))
+	inv := &inventory.ScopeInventory{Files: []inventory.FileEntry{
+		{RelPath: relPath, Category: inventory.CategorySource},
+	}}
+	return NewRouteExtractor().ExtractRoutes(dir, inv)
+}
+
+func routeKeys(routes []engine.ApiRouteItem) []string {
+	keys := make([]string, 0, len(routes))
+	for _, r := range routes {
+		keys = append(keys, r.Method+" "+r.Path)
+	}
+	return keys
+}
+
+func TestExtractRoutes_ShapeBasedMatching(t *testing.T) {
+	const goHeader = "package x\n\nfunc Register(router fiber.Router) {\n"
+	tests := []struct {
+		name     string
+		file     string
+		src      string
+		want     []string
+		relative bool
+	}{
+		{
+			name:     "camelCase group receiver with middleware before handler",
+			file:     "internal/structure/routes.go",
+			src:      goHeader + "structureGroup := router.Group(\"/structure\", uploads.Prepare())\nstructureGroup.Post(\"/merge\", billing.Use(billing.MergePDF), ctrl.Merge)\n}\n",
+			want:     []string{"POST /structure/merge"},
+			relative: true,
+		},
+		{
+			name: "nested group prefixes",
+			file: "internal/a/routes.go",
+			src: goHeader + "api := router.Group(\"/api\")\nv1 := api.Group(\"/v1\")\nadmin := v1.Group(\"/admin\")\n" +
+				"admin.Delete(\"/users/:id\", ctrl.Remove)\n}\n",
+			want:     []string{"DELETE /api/v1/admin/users/:id"},
+			relative: true,
+		},
+		{
+			name: "locally created root router is not relative",
+			file: "main.go",
+			src:  "package main\n\nfunc main() {\napp := fiber.New()\napi := app.Group(\"/api\")\napi.Get(\"/ping\", ping)\n}\n",
+			want: []string{"GET /api/ping"},
+		},
+		{
+			name:     "gin uppercase methods",
+			file:     "r.go",
+			src:      "package x\nfunc R(r *gin.Engine) {\nadmin := r.Group(\"/admin\")\nadmin.GET(\"/stats\", stats)\n}\n",
+			want:     []string{"GET /admin/stats"},
+			relative: true,
+		},
+		{
+			name:     "echo registration with func literal handler",
+			file:     "e.go",
+			src:      "package x\nfunc R(e *echo.Echo) {\nusers := e.Group(\"/users\")\nusers.POST(\"\", func(c echo.Context) error { return nil })\n}\n",
+			want:     []string{"POST /users"},
+			relative: true,
+		},
+		{
+			name:     "multi-line registration",
+			file:     "m.go",
+			src:      "package x\nfunc R(router fiber.Router) {\nrouter.Get(\n\"/health\",\nmw,\nhandler,\n)\n}\n",
+			want:     []string{"GET /health"},
+			relative: true,
+		},
+		{
+			name: "group names are scoped to their function",
+			file: "s.go",
+			src: "package x\nfunc A(router fiber.Router) {\ng := router.Group(\"/a\")\ng.Get(\"/x\", h)\n}\n" +
+				"func B(router fiber.Router) {\ng := router.Group(\"/b\")\ng.Get(\"/x\", h)\n}\n",
+			want:     []string{"GET /a/x", "GET /b/x"},
+			relative: true,
+		},
+		{
+			name:     "express receiver other than app",
+			file:     "src/users.ts",
+			src:      "usersRouter.get('/users/:id', requireAuth, getUser);\n",
+			want:     []string{"GET /users/:id"},
+			relative: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := extractFromSource(t, tc.file, tc.src)
+			assert.ElementsMatch(t, tc.want, routeKeys(got))
+			for _, r := range got {
+				assert.Equal(t, tc.relative, r.PathRelative, r.Path)
+			}
+		})
+	}
+}
+
+func TestExtractRoutes_RecordsHandlerAndAuth(t *testing.T) {
+	got := extractFromSource(t, "r.go", "package x\nfunc R(router fiber.Router) {\nuser := router.Group(\"/user\", middleware.Protect())\nuser.Get(\"/me\", ctrl.Me)\nrouter.Get(\"/open\", ctrl.Open)\n}\n")
+	require.Len(t, got, 2)
+	byPath := map[string]engine.ApiRouteItem{}
+	for _, r := range got {
+		byPath[r.Path] = r
+	}
+	require.NotNil(t, byPath["/user/me"].InferredHandler)
+	assert.Equal(t, "ctrl.Me", *byPath["/user/me"].InferredHandler)
+	assert.True(t, byPath["/user/me"].AuthRequired)
+	assert.False(t, byPath["/open"].AuthRequired)
+}
+
+func TestExtractRoutes_NegativeCases(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		src  string
+	}{
+		{"context header read", "a.go", "package x\nfunc f(c *fiber.Ctx) {\n_ = c.Get(\"X-Request-Id\")\n}\n"},
+		{"ctx authorization read with extra arg", "a.go", "package x\nfunc f(ctx *fiber.Ctx) {\n_ = ctx.Get(\"/Authorization\", \"default\")\n}\n"},
+		{"map-like get without leading slash", "a.go", "package x\nfunc f(store Store) {\nstore.Get(\"key\", fallback)\n}\n"},
+		{"registration without handler argument", "a.go", "package x\nfunc f(router fiber.Router) {\nrouter.Get(\"/lonely\")\n}\n"},
+		{"http client call with string arguments", "a.go", "package x\nfunc f(client Client) {\nclient.Post(\"/upload\", \"application/json\", body)\n}\n"},
+		{"test files are ignored", "a_test.go", "package x\nfunc f(router fiber.Router) {\nrouter.Get(\"/t\", h)\n}\n"},
+		{"lowercase go method", "a.go", "package x\nfunc f(router fiber.Router) {\nrouter.get(\"/x\", h)\n}\n"},
+		{"axios client call in js", "src/api.ts", "axios.get('/api/users', { params: { a: 1 } });\n"},
+		{"object literal config in js", "src/api.ts", "service.get('/api/users', {headers: h});\n"},
+		{"js path without leading slash", "src/api.ts", "cache.get('users', fallback);\n"},
+		{"js route without handler", "src/api.ts", "app.get('/x');\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Empty(t, extractFromSource(t, tc.file, tc.src))
+		})
+	}
+}
+
+func TestExtractRoutes_WarnsAboutSkippedLargeFiles(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "big.go"), []byte("package x\n"), 0644))
+	inv := &inventory.ScopeInventory{Files: []inventory.FileEntry{
+		{RelPath: "big.go", Category: inventory.CategorySource, Size: 600 * 1024},
+	}}
+	routes, warnings := NewRouteExtractor().ExtractRoutesDetailed(dir, inv)
+	assert.Empty(t, routes)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0], "skipped 1 source file")
 }

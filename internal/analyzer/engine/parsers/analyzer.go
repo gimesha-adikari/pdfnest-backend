@@ -109,7 +109,8 @@ func AnalyzeRepositoryFacts(
 
 	// 5. Extract static API routes
 	routeExtractor := NewRouteExtractor()
-	routes := routeExtractor.ExtractRoutes(rootDir, inv)
+	routes, routeWarnings := routeExtractor.ExtractRoutesDetailed(rootDir, inv)
+	allWarnings = append(allWarnings, routeWarnings...)
 
 	// 6. Extract testing & deployment info
 	testingInfo := ExtractTestingInfo(inv, manifestResults, technologies)

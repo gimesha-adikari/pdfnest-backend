@@ -3,6 +3,7 @@ package parsers
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,21 +27,36 @@ func (e *RouteExtractor) ExtractRoutes(
 	rootDir string,
 	inv *inventory.ScopeInventory,
 ) []engine.ApiRouteItem {
+	routes, _ := e.ExtractRoutesDetailed(rootDir, inv)
+	return routes
+}
+
+// maxRouteScanBytes is the per-file size cap for route detection.
+const maxRouteScanBytes = 512 * 1024
+
+// ExtractRoutesDetailed behaves like ExtractRoutes and also returns warnings
+// (for example, source files skipped because they exceed the size cap).
+func (e *RouteExtractor) ExtractRoutesDetailed(
+	rootDir string,
+	inv *inventory.ScopeInventory,
+) ([]engine.ApiRouteItem, []string) {
 	routes := make([]engine.ApiRouteItem, 0, 64)
+	skippedLarge := 0
 
 	// Regexp definitions for supported frameworks
-	reExpress := regexp.MustCompile(`(?:app|router|api|v\d+)\.(get|post|put|delete|patch|options|head)\s*\(\s*["']([^"']+)["'](?:\s*,\s*([a-zA-Z0-9_]+))?`)
+	// Express/Node: any identifier receiver, a path literal starting with "/" and at
+	// least one more argument (the handler). Client-style receivers are excluded below.
+	reExpress := regexp.MustCompile("(?:^|[^\\w$.])([A-Za-z_$][\\w$]*)\\.(get|post|put|delete|patch|options|head|all)\\s*\\(\\s*[\"'`](/[^\"'`]*)[\"'`]\\s*,\\s*([^)]*)")
 	reFastAPI := regexp.MustCompile(`@(?:app|router|api)\.(get|post|put|delete|patch)\s*\(\s*["']([^"']+)["']`)
 	reFlask := regexp.MustCompile(`@(?:app|blueprint|bp)\.route\s*\(\s*["']([^"']+)["'](?:.*methods=\[([^\]]+)\])?`)
-	reFiber := regexp.MustCompile(`(?:app|group|api|v\d+|router)\.(Get|Post|Put|Delete|Patch|Options|Head)\s*\(\s*["']([^"']+)["'](?:\s*,\s*([a-zA-Z0-9_.]+))?`)
-	reGin := regexp.MustCompile(`(?:r|router|group|api|v\d+)\.(GET|POST|PUT|DELETE|PATCH|OPTIONS|HEAD)\s*\(\s*["']([^"']+)["'](?:\s*,\s*([a-zA-Z0-9_.]+))?`)
 	rePyDef := regexp.MustCompile(`(?:async\s+)?def\s+([a-zA-Z0-9_]+)\s*\(`)
 
 	for _, file := range inv.Files {
 		if file.IsExcluded || file.Category != inventory.CategorySource {
 			continue
 		}
-		if file.Size > 512*1024 {
+		if file.Size > maxRouteScanBytes {
+			skippedLarge++
 			continue
 		}
 
@@ -62,11 +78,25 @@ func (e *RouteExtractor) ExtractRoutes(
 			continue
 		}
 
+		// Go (Fiber, Gin, Echo): AST based, resolves group prefixes within a file.
+		if strings.HasSuffix(normPath, ".go") {
+			if strings.HasSuffix(normPath, "_test.go") {
+				continue
+			}
+			content, err := os.ReadFile(absPath)
+			if err != nil {
+				continue
+			}
+			routes = append(routes, extractGoRoutes(file.RelPath, content)...)
+			continue
+		}
+
 		// Scan standard backend files
 		content, err := os.ReadFile(absPath)
 		if err != nil {
 			continue
 		}
+		isJS := isJSFamily(normPath)
 
 		scanner := bufio.NewScanner(bytes.NewReader(content))
 		lineIdx := 0
@@ -99,25 +129,25 @@ func (e *RouteExtractor) ExtractRoutes(
 				}
 			}
 
-			// Express
-			if m := reExpress.FindStringSubmatch(line); len(m) >= 3 {
-				lineNum := lineIdx
-				method := strings.ToUpper(m[1])
-				path := m[2]
-				var handler *string
-				if len(m) >= 4 && m[3] != "" {
-					h := m[3]
-					handler = &h
+			// Express / Node routers
+			if isJS {
+				if m := reExpress.FindStringSubmatch(line); len(m) >= 5 && isRouteReceiver(m[1]) && !startsWithObjectLiteral(m[4]) {
+					lineNum := lineIdx
+					var handler *string
+					if h := lastJSHandler(m[4]); h != "" {
+						handler = &h
+					}
+					routes = append(routes, engine.ApiRouteItem{
+						Method:          strings.ToUpper(m[2]),
+						Path:            m[3],
+						SourceFile:      file.RelPath,
+						LineNumber:      &lineNum,
+						InferredHandler: handler,
+						AuthRequired:    checkAuthPresence(line),
+						PathRelative:    m[1] != "app",
+					})
+					continue
 				}
-				routes = append(routes, engine.ApiRouteItem{
-					Method:          method,
-					Path:            path,
-					SourceFile:      file.RelPath,
-					LineNumber:      &lineNum,
-					InferredHandler: handler,
-					AuthRequired:    checkAuthPresence(line),
-				})
-				continue
 			}
 
 			// FastAPI
@@ -141,48 +171,6 @@ func (e *RouteExtractor) ExtractRoutes(
 				}
 				continue
 			}
-
-			// Fiber
-			if m := reFiber.FindStringSubmatch(line); len(m) >= 3 {
-				lineNum := lineIdx
-				method := strings.ToUpper(m[1])
-				path := m[2]
-				var handler *string
-				if len(m) >= 4 && m[3] != "" {
-					h := m[3]
-					handler = &h
-				}
-				routes = append(routes, engine.ApiRouteItem{
-					Method:          method,
-					Path:            path,
-					SourceFile:      file.RelPath,
-					LineNumber:      &lineNum,
-					InferredHandler: handler,
-					AuthRequired:    checkAuthPresence(line),
-				})
-				continue
-			}
-
-			// Gin
-			if m := reGin.FindStringSubmatch(line); len(m) >= 3 {
-				lineNum := lineIdx
-				method := strings.ToUpper(m[1])
-				path := m[2]
-				var handler *string
-				if len(m) >= 4 && m[3] != "" {
-					h := m[3]
-					handler = &h
-				}
-				routes = append(routes, engine.ApiRouteItem{
-					Method:          method,
-					Path:            path,
-					SourceFile:      file.RelPath,
-					LineNumber:      &lineNum,
-					InferredHandler: handler,
-					AuthRequired:    checkAuthPresence(line),
-				})
-				continue
-			}
 		}
 	}
 
@@ -194,8 +182,50 @@ func (e *RouteExtractor) ExtractRoutes(
 		return routes[i].Path < routes[j].Path
 	})
 
-	return routes
+	var warnings []string
+	if skippedLarge > 0 {
+		warnings = append(warnings, fmt.Sprintf("route detection skipped %d source file(s) larger than %d KB", skippedLarge, maxRouteScanBytes/1024))
+	}
+	return routes, warnings
 }
+
+func isJSFamily(normPath string) bool {
+	for _, ext := range []string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"} {
+		if strings.HasSuffix(normPath, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+var nonRouterReceivers = map[string]bool{
+	"c": true, "ctx": true, "context": true, "cctx": true, "req": true, "request": true,
+	"res": true, "resp": true, "response": true, "axios": true, "http": true, "https": true,
+	"client": true, "fetch": true, "headers": true, "header": true, "supertest": true, "agent": true,
+	"cache": true, "map": true, "params": true, "query": true, "cookies": true,
+}
+
+func isRouteReceiver(name string) bool {
+	return !nonRouterReceivers[strings.ToLower(name)]
+}
+
+func startsWithObjectLiteral(args string) bool {
+	return strings.HasPrefix(strings.TrimSpace(args), "{")
+}
+
+// lastJSHandler returns the last simple identifier/member argument on the line.
+func lastJSHandler(args string) string {
+	parts := strings.Split(args, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		p := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(parts[i]), ");"))
+		if p != "" && reJSIdent.MatchString(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+var reJSIdent = regexp.MustCompile(`^[A-Za-z_$][\w$.]*$`)
 
 func parseNextAppRoute(absPath string, relPath string) []engine.ApiRouteItem {
 	results := make([]engine.ApiRouteItem, 0)
