@@ -19,6 +19,7 @@ func (p *GoModParser) Parse(relPath string, content []byte) (*ManifestResult, er
 
 	var moduleName string
 	var goVersion string
+	var toolchain string
 	runtimeDeps := make([]DependencyRecord, 0)
 	devDeps := make([]DependencyRecord, 0)
 	inRequireBlock := false
@@ -31,6 +32,11 @@ func (p *GoModParser) Parse(relPath string, content []byte) (*ManifestResult, er
 
 		if strings.HasPrefix(line, "module ") {
 			moduleName = strings.TrimSpace(strings.TrimPrefix(line, "module "))
+			continue
+		}
+
+		if strings.HasPrefix(line, "toolchain ") {
+			toolchain = strings.TrimSpace(strings.TrimPrefix(line, "toolchain "))
 			continue
 		}
 
@@ -63,7 +69,16 @@ func (p *GoModParser) Parse(relPath string, content []byte) (*ManifestResult, er
 	sort.Slice(runtimeDeps, func(i, j int) bool { return runtimeDeps[i].Name < runtimeDeps[j].Name })
 	sort.Slice(devDeps, func(i, j int) bool { return devDeps[i].Name < devDeps[j].Name })
 
+	requires := make([]string, 0, 2)
+	if goVersion != "" {
+		requires = append(requires, "Go "+goVersion)
+	}
+	if toolchain != "" {
+		requires = append(requires, "Go toolchain "+toolchain)
+	}
+
 	return &ManifestResult{
+		Requires:    requires,
 		Path:        relPath,
 		Type:        ManifestGoMod,
 		Ecosystem:   "go",
@@ -81,11 +96,16 @@ func parseRequireLine(line string, sourcePath string, runtimeDeps *[]DependencyR
 	if len(parts) >= 2 {
 		name := parts[0]
 		ver := parts[1]
+		scope := "runtime"
+		if isIndirect {
+			scope = "indirect"
+		}
 		record := DependencyRecord{
 			Name:       name,
 			Version:    ver,
 			Manager:    "go",
 			IsDev:      isIndirect,
+			Scope:      scope,
 			SourcePath: sourcePath,
 		}
 		if isIndirect {

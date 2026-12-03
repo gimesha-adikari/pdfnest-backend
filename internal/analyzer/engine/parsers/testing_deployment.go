@@ -54,7 +54,11 @@ func ExtractTestingInfo(
 		case ManifestCargoTOML:
 			testCommandsSet["cargo test"] = struct{}{}
 		case ManifestRequirementsTxt, ManifestPyprojectTOML:
-			testCommandsSet["pytest"] = struct{}{}
+			for _, fw := range frameworks {
+				if fw == "pytest" {
+					testCommandsSet["pytest"] = struct{}{}
+				}
+			}
 		case ManifestPomXML:
 			testCommandsSet["mvn test"] = struct{}{}
 		case ManifestComposerJSON:
@@ -110,7 +114,8 @@ func ExtractDeploymentInfo(
 			targetPlatformsSet["Docker Compose"] = struct{}{}
 		}
 
-		if strings.HasPrefix(norm, ".github/workflows/") && (strings.HasSuffix(norm, ".yml") || strings.HasSuffix(norm, ".yaml")) {
+		// The workflows directory may sit under a single top-level folder (GitHub ZIPs, git archive).
+		if (strings.HasPrefix(norm, ".github/workflows/") || strings.Contains(norm, "/.github/workflows/")) && (strings.HasSuffix(norm, ".yml") || strings.HasSuffix(norm, ".yaml")) {
 			ciWorkflows = append(ciWorkflows, engine.DeploymentCIWorkflow{
 				Name:     filepath.Base(file.RelPath),
 				Path:     file.RelPath,

@@ -15,6 +15,7 @@ type rawPackageJSON struct {
 	Dependencies     map[string]string `json:"dependencies"`
 	DevDependencies  map[string]string `json:"devDependencies"`
 	PeerDependencies map[string]string `json:"peerDependencies"`
+	Engines          map[string]string `json:"engines"`
 }
 
 // PackageJSONParser parses Node.js/JavaScript/TypeScript package.json files.
@@ -53,6 +54,7 @@ func (p *PackageJSONParser) Parse(relPath string, content []byte) (*ManifestResu
 			Version:    strings.TrimSpace(ver),
 			Manager:    "npm",
 			IsDev:      false,
+			Scope:      "peer",
 			SourcePath: relPath,
 		})
 	}
@@ -71,7 +73,22 @@ func (p *PackageJSONParser) Parse(relPath string, content []byte) (*ManifestResu
 	sort.Slice(runtimeDeps, func(i, j int) bool { return runtimeDeps[i].Name < runtimeDeps[j].Name })
 	sort.Slice(devDeps, func(i, j int) bool { return devDeps[i].Name < devDeps[j].Name })
 
+	requires := make([]string, 0, len(raw.Engines))
+	engineNames := make([]string, 0, len(raw.Engines))
+	for k := range raw.Engines {
+		engineNames = append(engineNames, k)
+	}
+	sort.Strings(engineNames)
+	for _, k := range engineNames {
+		label := k
+		if k == "node" {
+			label = "Node.js"
+		}
+		requires = append(requires, strings.TrimSpace(label+" "+raw.Engines[k]))
+	}
+
 	return &ManifestResult{
+		Requires:    requires,
 		Path:        relPath,
 		Type:        ManifestPackageJSON,
 		Ecosystem:   "npm",

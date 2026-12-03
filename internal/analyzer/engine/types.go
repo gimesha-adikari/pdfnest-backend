@@ -86,6 +86,8 @@ type DependencyItem struct {
 	Manager string  `json:"manager"`
 	License *string `json:"license"`
 	IsDev   bool    `json:"isDev"`
+	// Scope says why the package is listed: runtime, dev, peer, indirect, "optional: <group>".
+	Scope string `json:"scope,omitempty"`
 }
 
 // ApiRouteItem represents a detected REST or RPC endpoint.
@@ -142,7 +144,7 @@ type AnalysisMetrics struct {
 	IncludedFiles int              `json:"includedFiles"`
 	ExcludedFiles int              `json:"excludedFiles"`
 	TotalBytes    int64            `json:"totalBytes"`
-	LinesOfCode   int              `json:"linesOfCode"`
+	LinesOfCode   int              `json:"linesOfCode,omitempty"`
 	Languages     []LanguageMetric `json:"languages"`
 }
 
@@ -161,6 +163,8 @@ type EnvironmentBlock struct {
 type SetupCommand struct {
 	Label string `json:"label"`
 	Cmd   string `json:"cmd"`
+	// Source is the repository file that is the evidence for this command.
+	Source string `json:"source,omitempty"`
 }
 
 // SetupInfo provides onboarding and build commands.
@@ -169,6 +173,10 @@ type SetupInfo struct {
 	InstallCommands []SetupCommand `json:"installCommands"`
 	RunCommands     []SetupCommand `json:"runCommands"`
 	BuildCommands   []SetupCommand `json:"buildCommands"`
+	// Message explains an empty result (for example "No setup commands detected").
+	Message string `json:"message,omitempty"`
+	// SearchedFor lists the files that were looked for when nothing was detected.
+	SearchedFor []string `json:"searchedFor,omitempty"`
 }
 
 // TestingInfo summarizes test frameworks and runners.

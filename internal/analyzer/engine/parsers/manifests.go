@@ -22,10 +22,13 @@ const (
 
 // DependencyRecord represents a single declared package dependency extracted from a manifest.
 type DependencyRecord struct {
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	Manager    string `json:"manager"`
-	IsDev      bool   `json:"isDev"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Manager string `json:"manager"`
+	IsDev   bool   `json:"isDev"`
+	// Scope labels why the dependency is listed: "runtime", "dev", "peer",
+	// "indirect", "optional: <group>" or "group: <name>".
+	Scope      string `json:"scope,omitempty"`
 	SourcePath string `json:"sourcePath"`
 	License    string `json:"license,omitempty"`
 }
@@ -40,7 +43,11 @@ type ManifestResult struct {
 	RuntimeDeps []DependencyRecord `json:"runtimeDeps"`
 	DevDeps     []DependencyRecord `json:"devDeps"`
 	Scripts     map[string]string  `json:"scripts,omitempty"`
-	Warnings    []string           `json:"warnings,omitempty"`
+	// Requires lists runtime/toolchain versions the manifest itself declares (e.g. "Python >=3.12").
+	Requires []string `json:"requires,omitempty"`
+	// OptionalGroups names optional-dependency / dependency groups declared by the manifest.
+	OptionalGroups []string `json:"optionalGroups,omitempty"`
+	Warnings       []string `json:"warnings,omitempty"`
 }
 
 // ManifestParser defines the interface implemented by each deterministic manifest parser.

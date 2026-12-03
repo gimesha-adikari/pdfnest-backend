@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 
 	"pdfnest-backend/internal/analyzer/engine"
 	"pdfnest-backend/internal/analyzer/engine/inventory"
@@ -79,6 +78,7 @@ func AnalyzeRepositoryFacts(
 			Version: d.Version,
 			Manager: d.Manager,
 			IsDev:   false,
+			Scope:   scopeOrDefault(d, "runtime"),
 		})
 		allRawDeps = append(allRawDeps, d)
 	}
@@ -90,6 +90,7 @@ func AnalyzeRepositoryFacts(
 			Version: d.Version,
 			Manager: d.Manager,
 			IsDev:   true,
+			Scope:   scopeOrDefault(d, "dev"),
 		})
 		allRawDeps = append(allRawDeps, d)
 	}
@@ -115,7 +116,7 @@ func AnalyzeRepositoryFacts(
 	deploymentInfo := ExtractDeploymentInfo(inv)
 
 	// 7. Generate setup commands
-	setupInfo := generateSetupInfo(manifestResults)
+	setupInfo := generateSetupInfo(rootDir, inv, manifestResults)
 
 	return &AnalysisFacts{
 		Manifests:    manifestResults,
@@ -131,56 +132,9 @@ func AnalyzeRepositoryFacts(
 	}, nil
 }
 
-func generateSetupInfo(manifests []*ManifestResult) engine.SetupInfo {
-	prereqs := make([]string, 0)
-	installCmds := make([]engine.SetupCommand, 0)
-	runCmds := make([]engine.SetupCommand, 0)
-	buildCmds := make([]engine.SetupCommand, 0)
-
-	for _, m := range manifests {
-		if m == nil {
-			continue
-		}
-		switch m.Type {
-		case ManifestPackageJSON:
-			prereqs = append(prereqs, "Node.js >= 18", "npm / yarn / pnpm")
-			installCmds = append(installCmds, engine.SetupCommand{Label: "Install Node dependencies", Cmd: "npm install"})
-			if _, exists := m.Scripts["dev"]; exists {
-				runCmds = append(runCmds, engine.SetupCommand{Label: "Start dev server", Cmd: "npm run dev"})
-			} else if _, exists := m.Scripts["start"]; exists {
-				runCmds = append(runCmds, engine.SetupCommand{Label: "Start application", Cmd: "npm start"})
-			}
-			if _, exists := m.Scripts["build"]; exists {
-				buildCmds = append(buildCmds, engine.SetupCommand{Label: "Build production bundle", Cmd: "npm run build"})
-			}
-		case ManifestGoMod:
-			prereqs = append(prereqs, "Go >= 1.22")
-			installCmds = append(installCmds, engine.SetupCommand{Label: "Download Go modules", Cmd: "go mod download"})
-			runCmds = append(runCmds, engine.SetupCommand{Label: "Run main application", Cmd: "go run ./..."})
-			buildCmds = append(buildCmds, engine.SetupCommand{Label: "Compile binary", Cmd: "go build -o app ./..."})
-		case ManifestCargoTOML:
-			prereqs = append(prereqs, "Rust / Cargo (latest stable)")
-			installCmds = append(installCmds, engine.SetupCommand{Label: "Fetch Rust crates", Cmd: "cargo fetch"})
-			runCmds = append(runCmds, engine.SetupCommand{Label: "Run Rust binary", Cmd: "cargo run"})
-			buildCmds = append(buildCmds, engine.SetupCommand{Label: "Build release binary", Cmd: "cargo build --release"})
-		case ManifestRequirementsTxt, ManifestPyprojectTOML:
-			prereqs = append(prereqs, "Python >= 3.11")
-			installCmds = append(installCmds, engine.SetupCommand{Label: "Install Python packages", Cmd: "pip install -r requirements.txt"})
-			runCmds = append(runCmds, engine.SetupCommand{Label: "Run Python application", Cmd: "python main.py"})
-		case ManifestPomXML:
-			prereqs = append(prereqs, "Java JDK >= 17", "Maven")
-			installCmds = append(installCmds, engine.SetupCommand{Label: "Install Maven dependencies", Cmd: "mvn clean install"})
-			runCmds = append(runCmds, engine.SetupCommand{Label: "Run Spring Boot app", Cmd: "mvn spring-boot:run"})
-			buildCmds = append(buildCmds, engine.SetupCommand{Label: "Package JAR", Cmd: "mvn package"})
-		}
+func scopeOrDefault(d DependencyRecord, fallback string) string {
+	if d.Scope != "" {
+		return d.Scope
 	}
-
-	sort.Strings(prereqs)
-
-	return engine.SetupInfo{
-		Prerequisites:   prereqs,
-		InstallCommands: installCmds,
-		RunCommands:     runCmds,
-		BuildCommands:   buildCmds,
-	}
+	return fallback
 }

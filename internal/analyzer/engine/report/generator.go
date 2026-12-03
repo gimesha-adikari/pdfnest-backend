@@ -53,9 +53,6 @@ func GenerateMarkdownReport(res *engine.CanonicalAnalysisResult) string {
 	sb.WriteString(fmt.Sprintf("| Included Files Analyzed | %d |\n", res.Metrics.IncludedFiles))
 	sb.WriteString(fmt.Sprintf("| Excluded Files | %d |\n", res.Metrics.ExcludedFiles))
 	sb.WriteString(fmt.Sprintf("| Total File Size | %.2f MB (%d bytes) |\n", float64(res.Metrics.TotalBytes)/(1024*1024), res.Metrics.TotalBytes))
-	if res.Metrics.LinesOfCode > 0 {
-		sb.WriteString(fmt.Sprintf("| Estimated Lines of Code | %d |\n", res.Metrics.LinesOfCode))
-	}
 	if res.Repository.DefaultBranch != nil {
 		sb.WriteString(fmt.Sprintf("| Default Branch | `%s` |\n", *res.Repository.DefaultBranch))
 	}
@@ -63,7 +60,7 @@ func GenerateMarkdownReport(res *engine.CanonicalAnalysisResult) string {
 		sb.WriteString(fmt.Sprintf("| Commit Hash | `%s` |\n", *res.Repository.CommitHash))
 	}
 	sb.WriteString(fmt.Sprintf("| Runtime Dependencies | %d |\n", len(res.Dependencies.Runtime)))
-	sb.WriteString(fmt.Sprintf("| Development Dependencies | %d |\n", len(res.Dependencies.Development)))
+	sb.WriteString(fmt.Sprintf("| Development / Optional / Indirect Dependencies | %d |\n", len(res.Dependencies.Development)))
 	sb.WriteString(fmt.Sprintf("| Static API Routes | %d |\n", len(res.Routes)))
 	sb.WriteString("\n")
 
@@ -415,9 +412,13 @@ func GenerateMarkdownReport(res *engine.CanonicalAnalysisResult) string {
 		sb.WriteString("\n")
 	}
 	if len(res.Dependencies.Development) > 0 {
-		sb.WriteString("### Development Dependencies\n\n")
+		sb.WriteString("### Development, Optional and Indirect Dependencies\n\n")
 		for _, d := range res.Dependencies.Development {
-			sb.WriteString(fmt.Sprintf("- `%s` (%s) [%s]\n", d.Name, d.Version, d.Manager))
+			label := d.Manager
+			if d.Scope != "" {
+				label += ", " + d.Scope
+			}
+			sb.WriteString(fmt.Sprintf("- `%s` (%s) [%s]\n", d.Name, d.Version, label))
 		}
 		sb.WriteString("\n")
 	}
