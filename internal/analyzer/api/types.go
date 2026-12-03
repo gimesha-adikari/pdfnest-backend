@@ -22,6 +22,8 @@ const (
 	ErrCodeArchiveTooLarge = "ARCHIVE_TOO_LARGE"
 	ErrCodeInvalidArchive  = "INVALID_ARCHIVE"
 	ErrCodeArchiveExpired  = "ARCHIVE_EXPIRED"
+	// ErrCodeStorageUnavailable is returned when the object store cannot persist an upload.
+	ErrCodeStorageUnavailable = "STORAGE_UNAVAILABLE"
 )
 
 // APIError standardizes error responses across Fiber handlers.
