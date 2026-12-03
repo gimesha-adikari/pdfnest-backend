@@ -67,13 +67,17 @@ func generateBrief(res *engine.CanonicalAnalysisResult, maxBytes int) (string, i
 		avail = 0
 	}
 
+	weights := []float64{budgetOverview, budgetRun, budgetEntry, budgetArch, budgetAPI, budgetEnv, budgetKeyFiles, budgetNotes}
+	for i := range sections {
+		sections[i].budget = weights[i]
+	}
+	budgets := allocateBriefBudgets(sections, avail)
+
 	var sb strings.Builder
 	sb.WriteString(head)
 	sb.WriteString(gen)
 	for i := range sections {
-		sections[i].budget = map[int]float64{0: budgetOverview, 1: budgetRun, 2: budgetEntry, 3: budgetArch,
-			4: budgetAPI, 5: budgetEnv, 6: budgetKeyFiles, 7: budgetNotes}[i]
-		sb.WriteString(renderBriefSection(sections[i], int(float64(avail)*sections[i].budget)))
+		sb.WriteString(renderBriefSection(sections[i], budgets[i]))
 	}
 	sb.WriteString("\n" + briefFooter + "\n")
 	out := sb.String()
@@ -95,6 +99,16 @@ func renderBriefSection(s briefSection, budget int) string {
 	}
 	const truncFmt = "Truncated: %d more items omitted\n"
 	kept := 0
+	all := used
+	for _, l := range s.lines {
+		all += len(l) + 1
+	}
+	if all <= budget {
+		for _, l := range s.lines {
+			body.WriteString(l + "\n")
+		}
+		return header + body.String()
+	}
 	for i, l := range s.lines {
 		need := len(l) + 1
 		remaining := len(s.lines) - i - 1
@@ -618,4 +632,49 @@ func briefNotes(res *engine.CanonicalAnalysisResult) briefSection {
 		}
 	}
 	return s
+}
+
+// allocateBriefBudgets splits the available bytes between sections by weight. A section that needs
+// less than its share keeps only what it needs and the surplus flows to the sections that are still
+// too large, so the cap is used fully before anything is dropped.
+func allocateBriefBudgets(sections []briefSection, avail int) []int {
+	need := make([]int, len(sections))
+	for i, s := range sections {
+		need[i] = len(renderBriefSection(s, 1<<30))
+	}
+	out := make([]int, len(sections))
+	done := make([]bool, len(sections))
+	remaining := avail
+	for {
+		var sumW float64
+		for i, s := range sections {
+			if !done[i] {
+				sumW += s.budget
+			}
+		}
+		if sumW == 0 {
+			return out
+		}
+		changed := false
+		for i, s := range sections {
+			if done[i] {
+				continue
+			}
+			share := int(float64(remaining) * s.budget / sumW)
+			if need[i] <= share {
+				out[i], done[i] = need[i], true
+				remaining -= need[i]
+				changed = true
+			}
+		}
+		if changed {
+			continue
+		}
+		for i, s := range sections {
+			if !done[i] {
+				out[i] = int(float64(remaining) * s.budget / sumW)
+			}
+		}
+		return out
+	}
 }

@@ -159,6 +159,7 @@ func TestBriefSizeCapAndTruncation(t *testing.T) {
 	r := bigBriefResult()
 	brief, _ := GenerateBrief(r)
 	assert.LessOrEqual(t, len(brief), BriefMaxBytes)
+	assert.Greater(t, len(brief), BriefMaxBytes*9/10, "unused budget must flow to sections that need it")
 	assert.True(t, strings.HasSuffix(brief, "\n"))
 	for _, h := range []string{"## Architecture", "## API surface", "## Environment", "## Key files", "## Analysis notes"} {
 		sec := briefSectionText(brief, h)
