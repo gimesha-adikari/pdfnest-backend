@@ -98,7 +98,8 @@ func AnalyzeRepositoryFacts(
 
 	// 3. Scan environment variables
 	envScanner := NewEnvironmentScanner()
-	envVars := envScanner.ScanEnvironmentVariables(rootDir, inv)
+	envVars, envWarnings := envScanner.ScanEnvironmentVariablesDetailed(rootDir, inv)
+	allWarnings = append(allWarnings, envWarnings...)
 
 	envNames := make([]string, 0, len(envVars))
 	for _, ev := range envVars {

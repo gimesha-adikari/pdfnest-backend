@@ -122,7 +122,29 @@ type EnvironmentVariable struct {
 	DefaultValue *string    `json:"defaultValue"`
 	InferredType EnvVarType `json:"inferredType"`
 	Source       string     `json:"source"`
-	References   []string   `json:"references"`
+	// References lists up to five "file:line" evidence locations (see Sources).
+	References []string `json:"references"`
+
+	// Status is "required", "optional" or "unknown"; it is never guessed.
+	Status string `json:"status,omitempty"`
+	// HasDefault is true when a read, compose file or Dockerfile supplies a fallback.
+	// The fallback itself is shown in DefaultValue only when it is safe to display.
+	HasDefault bool `json:"hasDefault,omitempty"`
+	// Exposure is "server", "browser-public" or "ci".
+	Exposure string `json:"exposure,omitempty"`
+	// Group is the name-prefix group used to organize the generated .env.example.
+	Group string `json:"group,omitempty"`
+	// Sources holds up to five evidence entries (file and line, never code); SourceCount is the total.
+	Sources     []EnvSource `json:"sources,omitempty"`
+	SourceCount int         `json:"sourceCount,omitempty"`
+}
+
+// EnvSource is one piece of evidence for an environment variable: a file and line, never code.
+type EnvSource struct {
+	File string `json:"file"`
+	Line int    `json:"line,omitempty"`
+	// Kind is "code", "template", "compose", "docker", "ci" or "config".
+	Kind string `json:"kind"`
 }
 
 // LanguageMetric summarizes bytes and file counts per language.
@@ -161,6 +183,8 @@ type DependenciesBlock struct {
 // EnvironmentBlock groups environment variables.
 type EnvironmentBlock struct {
 	Variables []EnvironmentVariable `json:"variables"`
+	// EnvExample is a generated .env.example: names only, no secret or masked values.
+	EnvExample string `json:"envExample,omitempty"`
 }
 
 // SetupCommands describes a single setup command.
