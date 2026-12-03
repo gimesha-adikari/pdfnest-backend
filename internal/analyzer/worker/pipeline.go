@@ -17,6 +17,7 @@ import (
 	"pdfnest-backend/internal/analyzer/engine/intelligence"
 	"pdfnest-backend/internal/analyzer/engine/inventory"
 	"pdfnest-backend/internal/analyzer/engine/parsers"
+	"pdfnest-backend/internal/analyzer/engine/report"
 	"pdfnest-backend/internal/analyzer/engine/structure"
 )
 
@@ -395,6 +396,9 @@ func ExecutePipeline(
 		}
 	}
 
+	// Repo brief: built last, from the finished result, and never handed to the AI step above.
+	attachBrief(ctx, res)
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -451,4 +455,23 @@ func capWarnings(in []string) []string {
 		out = append(out[:MaxResultWarnings], fmt.Sprintf("%d more note(s) not shown", extra))
 	}
 	return out
+}
+
+// briefMinTimeLeft is the least remaining job time for which the brief is still generated.
+const briefMinTimeLeft = 2 * time.Second
+
+// attachBrief adds the repo brief to the result. It never fails the job: a panic or a short
+// deadline only adds a content-free note.
+func attachBrief(ctx context.Context, res *engine.CanonicalAnalysisResult) {
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < briefMinTimeLeft {
+		res.Warnings = append(res.Warnings, "repo brief skipped: not enough job time left")
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			res.Brief, res.BriefApproxTokens = "", 0
+			res.Warnings = append(res.Warnings, "repo brief skipped: generation failed")
+		}
+	}()
+	res.Brief, res.BriefApproxTokens = report.GenerateBrief(res)
 }

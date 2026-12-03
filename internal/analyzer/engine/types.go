@@ -354,4 +354,9 @@ type CanonicalAnalysisResult struct {
 	AI            any                   `json:"ai,omitempty"`
 	// Warnings are short, content-free notes about skipped or capped analysis (paths and counts only).
 	Warnings []string `json:"warnings,omitempty"`
+	// Brief is a deterministic, size-capped Markdown summary of the result for pasting into an AI
+	// assistant. It is built from the result itself, never contains secrets or source code, and is
+	// never sent to any AI provider. BriefApproxTokens is a rough estimate (characters / 4).
+	Brief             string `json:"brief,omitempty"`
+	BriefApproxTokens int    `json:"briefApproxTokens,omitempty"`
 }

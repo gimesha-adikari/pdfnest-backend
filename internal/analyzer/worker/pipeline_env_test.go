@@ -72,6 +72,16 @@ func TestPipelineEnvironmentInventoryAndNoLeaks(t *testing.T) {
 		assert.NotContains(t, md, probe, "Markdown export leaked %q", probe)
 		assert.NotContains(t, example, probe, ".env.example leaked %q", probe)
 	}
+	// The repo brief is part of the result and must be leak-free as well.
+	require.NotEmpty(t, res.Brief)
+	assert.Greater(t, res.BriefApproxTokens, 0)
+	assert.LessOrEqual(t, len(res.Brief), report.BriefMaxBytes)
+	assert.Contains(t, res.Brief, "## Environment")
+	assert.Contains(t, res.Brief, "## How to run")
+	for _, probe := range envLeakProbes {
+		assert.NotContains(t, res.Brief, probe, "repo brief leaked %q", probe)
+	}
+	assert.NotContains(t, res.Brief, "<credentials>\n")
 	assert.NotContains(t, example, "changeme")
 	assert.NotContains(t, example, "<credentials>")
 	assert.NotContains(t, example, "<redacted>")
