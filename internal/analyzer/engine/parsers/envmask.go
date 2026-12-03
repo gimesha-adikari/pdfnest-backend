@@ -107,3 +107,6 @@ func isSecretEnvName(name string) bool {
 	}
 	return false
 }
+
+// IsSecretEnvName reports whether a variable name classifies as secret (whole-word rules).
+func IsSecretEnvName(name string) bool { return isSecretEnvName(name) }
