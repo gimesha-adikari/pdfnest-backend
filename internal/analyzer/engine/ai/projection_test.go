@@ -77,3 +77,32 @@ func TestSynthesisInputNeverIncludesRepoBrief(t *testing.T) {
 		t.Fatal("the synthesis prompt contains the repo brief")
 	}
 }
+
+func TestSynthesisInputNeverIncludesDiagramsOrDocs(t *testing.T) {
+	const marker = "DIAGRAM-DOC-MARKER-must-not-reach-the-model"
+	res := createCanonicalFixture()
+	res.Diagrams = []engine.Diagram{{ID: "architecture", Title: "T-" + marker, Mermaid: "flowchart LR\n  n0[\"" + marker + "\"]\n", Svg: "<svg>" + marker + "</svg>"}}
+	res.Docs = []engine.DocFile{{Path: "ARCHITECTURE.md", Title: "A", Content: marker}, {Path: "README.generated.md", Title: "R", Content: marker}}
+
+	facts, catalog, err := BuildSafeFactProjection(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), marker) {
+		t.Fatal("the safe fact projection contains diagrams or docs")
+	}
+	payload, err := BuildPromptPayload(facts, catalog, 64*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := payload.SystemInstruction + payload.UserData
+	for _, bad := range []string{marker, "flowchart LR", "README.generated.md", "<svg"} {
+		if strings.Contains(all, bad) {
+			t.Fatalf("the synthesis prompt contains %q", bad)
+		}
+	}
+}

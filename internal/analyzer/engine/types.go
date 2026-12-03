@@ -359,4 +359,27 @@ type CanonicalAnalysisResult struct {
 	// never sent to any AI provider. BriefApproxTokens is a rough estimate (characters / 4).
 	Brief             string `json:"brief,omitempty"`
 	BriefApproxTokens int    `json:"briefApproxTokens,omitempty"`
+	// Diagrams are deterministic architecture and API route diagrams built from the result itself.
+	// Like Brief, they are never sent to any AI provider.
+	Diagrams []Diagram `json:"diagrams,omitempty"`
+	// Docs are deterministic generated documentation files (README, ARCHITECTURE, API, .env.example,
+	// repo brief). Never sent to any AI provider.
+	Docs []DocFile `json:"docs,omitempty"`
+}
+
+// Diagram is one generated diagram: Mermaid text plus a standalone SVG. Svg may be empty when it was
+// dropped to stay under the size cap; TruncatedNote explains collapsed nodes or capped edges.
+type Diagram struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Mermaid       string `json:"mermaid"`
+	Svg           string `json:"svg,omitempty"`
+	TruncatedNote string `json:"truncatedNote,omitempty"`
+}
+
+// DocFile is one generated documentation file.
+type DocFile struct {
+	Path    string `json:"path"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
 }

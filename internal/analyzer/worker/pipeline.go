@@ -399,6 +399,9 @@ func ExecutePipeline(
 	// Repo brief: built last, from the finished result, and never handed to the AI step above.
 	attachBrief(ctx, res)
 
+	// Diagrams and generated docs: built last from the finished result (never handed to the AI step).
+	attachDiagramsAndDocs(ctx, res)
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -474,4 +477,26 @@ func attachBrief(ctx context.Context, res *engine.CanonicalAnalysisResult) {
 		}
 	}()
 	res.Brief, res.BriefApproxTokens = report.GenerateBrief(res)
+}
+
+// docsMinTimeLeft is the least remaining job time for which diagrams and docs are still generated.
+const docsMinTimeLeft = 2 * time.Second
+
+// attachDiagramsAndDocs adds the deterministic diagrams and generated documentation. It never fails
+// the job: a panic or a short deadline only adds a content-free note.
+func attachDiagramsAndDocs(ctx context.Context, res *engine.CanonicalAnalysisResult) {
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < docsMinTimeLeft {
+		res.Warnings = append(res.Warnings, "diagrams and docs skipped: not enough job time left")
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			res.Diagrams, res.Docs = nil, nil
+			res.Warnings = append(res.Warnings, "diagrams and docs skipped: generation failed")
+		}
+	}()
+	diagrams, warns := report.GenerateDiagrams(res)
+	res.Diagrams = diagrams
+	res.Warnings = append(res.Warnings, warns...)
+	res.Docs = report.GenerateDocs(res, diagrams)
 }

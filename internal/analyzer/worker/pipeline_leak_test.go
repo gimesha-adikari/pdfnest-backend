@@ -61,6 +61,19 @@ func TestPipelineNeverLeaksCredentialsOrSecrets(t *testing.T) {
 		assert.NotContains(t, md, probe, "Markdown export leaked %q", probe)
 	}
 
+	// Generated docs are part of the JSON above; also prove they exist and were scanned.
+	require.NotEmpty(t, res.Docs, "generated docs are attached")
+	var docsText string
+	for _, d := range res.Docs {
+		docsText += d.Content
+	}
+	for _, d := range res.Diagrams {
+		docsText += d.Mermaid + d.Svg
+	}
+	for _, probe := range leakProbeValues {
+		assert.NotContains(t, docsText, probe, "docs or diagrams leaked %q", probe)
+	}
+
 	// The harmless parts survive.
 	var dbDefault string
 	for _, v := range res.Environment.Variables {
