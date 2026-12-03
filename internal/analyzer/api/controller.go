@@ -218,6 +218,12 @@ func (ctrl *Controller) Analyze(c *fiber.Ctx) error {
 				Message: "Analyzer session not found or access denied",
 			})
 		}
+		if errors.Is(err, ErrArchiveExpired) {
+			return c.Status(fiber.StatusGone).JSON(APIError{
+				Code:    ErrCodeArchiveExpired,
+				Message: "The uploaded archive has expired. Upload the repository again.",
+			})
+		}
 		if errors.Is(err, ErrUnsupportedFeatures) {
 			return c.Status(fiber.StatusBadRequest).JSON(APIError{
 				Code:    ErrCodeInvalidRequest,

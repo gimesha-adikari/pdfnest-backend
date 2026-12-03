@@ -23,6 +23,7 @@ import (
 
 var (
 	ErrSessionNotFound       = errors.New("analyzer: session not found or access denied")
+	ErrArchiveExpired        = errors.New("analyzer: uploaded archive is no longer available")
 	ErrTaskNotFound          = errors.New("analyzer: task not found or access denied")
 	ErrAnalysisRunning       = errors.New("analyzer: analysis is currently in progress")
 	ErrAnalysisFailed        = errors.New("analyzer: analysis task failed")
@@ -42,6 +43,8 @@ type Service struct {
 	watchdogInterval         time.Duration
 	scopeAdapter             *ScopeConfigAdapter
 	progressAdapter          *TaskProgressAdapter
+	// archiveInUseFn overrides the session lookup used by archive retention (tests).
+	archiveInUseFn func(ctx context.Context, key string, cutoff time.Time) (bool, error)
 }
 
 // NewService instantiates an Analyzer Service.
@@ -103,6 +106,10 @@ func (s *Service) CreateSession(ctx context.Context, ownerIdentity string, req C
 			return nil, fmt.Errorf("%w: object key '%s' not found in storage", ErrStorageObjectNotFound, cleanKey)
 		}
 		storageKeyPtr = &cleanKey
+		// Presigned (R2) uploads bypass UploadArchive; make sure retention tracks them.
+		if err := s.TrackArchive(ctx, cleanKey); err != nil {
+			return nil, fmt.Errorf("track archive retention: %w", err)
+		}
 		if repoName == "" {
 			base := path.Base(cleanKey)
 			repoName = strings.TrimSuffix(base, ".zip")
@@ -250,6 +257,12 @@ func (s *Service) Analyze(ctx context.Context, ownerIdentity, sessionID string, 
 	session, err := s.GetSession(ctx, ownerIdentity, sessionID)
 	if err != nil {
 		return nil, err
+	}
+
+	// The uploaded archive is deleted after ArchiveRetention; fail clearly instead of
+	// queueing a job that cannot start.
+	if session.StorageKey != nil && *session.StorageKey != "" && !storage.ObjectExists(ctx, *session.StorageKey) {
+		return nil, ErrArchiveExpired
 	}
 
 	// Idempotency check: if an active task exists, return existing task ID

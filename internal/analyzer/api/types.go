@@ -17,6 +17,11 @@ const (
 	ErrCodeUnprocessable      = "UNPROCESSABLE_ENTITY"
 	ErrCodeServiceUnavailable = "SERVICE_UNAVAILABLE"
 	ErrCodeInternalError      = "INTERNAL_ERROR"
+
+	// Upload / archive reasons (stable codes; the UI maps each to its own message).
+	ErrCodeArchiveTooLarge = "ARCHIVE_TOO_LARGE"
+	ErrCodeInvalidArchive  = "INVALID_ARCHIVE"
+	ErrCodeArchiveExpired  = "ARCHIVE_EXPIRED"
 )
 
 // APIError standardizes error responses across Fiber handlers.

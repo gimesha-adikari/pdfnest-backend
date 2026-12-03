@@ -101,7 +101,7 @@ func main() {
 	)
 
 	app := fiber.New(fiber.Config{
-		BodyLimit:    100 * 1024 * 1024,
+		BodyLimit:    config.MaxRequestBodyBytes,
 		ReadTimeout:  backendReadTimeout,
 		WriteTimeout: 120 * time.Second,
 	})
@@ -234,6 +234,8 @@ func main() {
 	user.StartAccountCleanupWorker(watchdogCtx, config.DB)
 	workerClient.StartDurability(watchdogCtx)
 	analyzerService.StartWatchdog(watchdogCtx)
+	storage.OnAnalyzerArchivesPresigned = analyzerService.TrackArchives
+	analyzerService.StartArchiveSweeper(watchdogCtx, analyzerApi.ArchiveSweepInterval)
 	studio.StartJobReconciliationWorker(watchdogCtx, studioJobs, 10*time.Second)
 
 	// Automatic Embedded Analyzer Worker Daemon (default: enabled unless ANALYZER_EMBEDDED_WORKER is false)

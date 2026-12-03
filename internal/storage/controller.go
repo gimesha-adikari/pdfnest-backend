@@ -31,6 +31,10 @@ type APIError struct {
 
 const maxLocalOCRUploadBytes = 100 * 1024 * 1024
 
+// OnAnalyzerArchivesPresigned, when set, is told the owned object keys that were just
+// authorised for the Repository Analyzer so their retention clock starts at issue time.
+var OnAnalyzerArchivesPresigned func(ctx context.Context, keys []string)
+
 func (ctrl *Controller) PresignUploads(c *fiber.Ctx) error {
 	var req PresignRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -122,6 +126,13 @@ func (ctrl *Controller) PresignUploads(c *fiber.Ctx) error {
 		})
 	}
 
+	if req.Purpose == "repository_analyzer" && OnAnalyzerArchivesPresigned != nil {
+		keys := make([]string, 0, len(resp.Files))
+		for _, f := range resp.Files {
+			keys = append(keys, f.Key)
+		}
+		OnAnalyzerArchivesPresigned(c.Context(), keys)
+	}
 	return c.JSON(resp)
 }
 

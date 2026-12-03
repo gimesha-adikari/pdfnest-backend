@@ -31,12 +31,11 @@ func (ctrl *Controller) UploadArchive(c *fiber.Ctx) error {
 		})
 	}
 
-	// 1. Enforce archive byte limits (250MB)
-	const maxArchiveBytes = int64(250 * 1024 * 1024)
-	if fileHeader.Size > maxArchiveBytes {
+	// 1. Enforce the archive byte limit (see MaxUploadArchiveBytes)
+	if fileHeader.Size > MaxUploadArchiveBytes {
 		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(APIError{
-			Code:    "ARCHIVE_TOO_LARGE",
-			Message: fmt.Sprintf("Archive size (%d bytes) exceeds the maximum allowed limit of 250MB", fileHeader.Size),
+			Code:    ErrCodeArchiveTooLarge,
+			Message: fmt.Sprintf("ZIP is larger than %d MB.", MaxUploadArchiveMB),
 		})
 	}
 
@@ -79,6 +78,14 @@ func (ctrl *Controller) UploadArchive(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(APIError{
 			Code:    "UPLOAD_FAILED",
 			Message: "Failed to persist archive to storage: " + err.Error(),
+		})
+	}
+
+	if err := ctrl.service.TrackArchive(c.Context(), storageKey); err != nil {
+		_ = storage.DeleteObject(c.Context(), storageKey)
+		return c.Status(fiber.StatusInternalServerError).JSON(APIError{
+			Code:    "UPLOAD_FAILED",
+			Message: "Could not store the archive. Please try again.",
 		})
 	}
 
