@@ -132,6 +132,15 @@ func jsReadStatus(toks []envTok, start, end int) (status string, hasDef bool, de
 			return envStatusOptional, false, "", false
 		}
 	}
+	// returned straight to the caller (`() => process.env.X`): the caller decides
+	if (isP(toks, start-1, "=>") || isI(toks, start-1, "return")) && (end >= len(toks) || toks[end].bol || isP(toks, end, ";") || isP(toks, end, ",") || isP(toks, end, ")") || isP(toks, end, "}")) {
+		return envStatusUnknown, false, "", false
+	}
+	// passed straight to another function: that function decides, so it cannot be told here
+	if (isP(toks, start-1, "(") || isP(toks, start-1, ",") || isP(toks, start-1, "??") || isP(toks, start-1, "||")) &&
+		(isP(toks, end, ")") || isP(toks, end, ",")) {
+		return envStatusUnknown, false, "", false
+	}
 	if isP(toks, start-1, "!") {
 		// !process.env.X followed by throw/exit/return on the next few tokens
 		for j := end; j < len(toks) && j < end+14; j++ {

@@ -109,6 +109,10 @@ func finalizeEnvironment(all []envObs) ([]engine.EnvironmentVariable, []string) 
 			a = &envAcc{name: o.name}
 			accs[o.name] = a
 		}
+		// An empty-string fallback means "unset", not a real default: the handling is unknown.
+		if o.kind == envKindCode && o.hasDef && o.def == "" && o.status == envStatusOptional {
+			o.status, o.hasDefault, o.hasDef = envStatusUnknown, false, false
+		}
 		a.obs = append(a.obs, o)
 	}
 
@@ -227,9 +231,6 @@ func buildEnvVariable(a *envAcc) engine.EnvironmentVariable {
 		if shown, ok := displayableDefault(a.name, defRaw); ok {
 			defPtr = &shown
 		}
-	}
-	if defPtr != nil {
-		hasDefault = true
 	}
 
 	exposure := envExposureServer

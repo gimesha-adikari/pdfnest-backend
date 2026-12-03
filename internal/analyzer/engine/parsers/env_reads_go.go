@@ -110,7 +110,7 @@ func scanGoEnv(files []goSource) []envObs {
 					idx++
 				}
 			}
-			w := &goWalker{params: params, consts: consts}
+			w := &goWalker{params: params, consts: consts, body: fd.Body}
 			w.walk(fd.Body)
 			for _, r := range w.reads {
 				if r.keyParam >= 0 {
@@ -133,10 +133,12 @@ func scanGoEnv(files []goSource) []envObs {
 			case *ast.FuncDecl:
 				if dd.Body != nil {
 					w.params = paramIndex(dd)
+					w.body = dd.Body
 					w.walk(dd.Body)
 				}
 			case *ast.GenDecl:
 				w.params = nil
+				w.body = nil
 				w.walk(dd)
 			}
 		}
@@ -203,6 +205,7 @@ type goWalker struct {
 	reads     []goRead
 	claimed   map[token.Pos]bool
 	lines     func(token.Pos) int
+	body      *ast.BlockStmt // enclosing function body, for guards that follow in an outer block
 }
 
 func (w *goWalker) walk(root ast.Node) {
@@ -293,7 +296,19 @@ func (w *goWalker) visitList(stmts []ast.Stmt) {
 					watch[id.Name] = "ok"
 				}
 			}
-			res := w.classifyFollowing(stmts, i, watch, lookup)
+			resp, _ := w.classifyFollowingFound(stmts, i, watch)
+			if resp == nil && s.Tok == token.ASSIGN {
+				resp = w.guardInFunction(call.Pos(), watch)
+			}
+			var res goReadRes
+			switch {
+			case resp != nil:
+				res = *resp
+			case lookup:
+				res = newGoReadRes(envStatusUnknown)
+			default:
+				res = newGoReadRes(envStatusRequired)
+			}
 			w.record(call, res, w.lineOf(call))
 		case *ast.IfStmt:
 			as, ok := s.Init.(*ast.AssignStmt)
@@ -357,27 +372,71 @@ func (w *goWalker) lineOf(n ast.Node) int {
 }
 
 func (w *goWalker) classifyFollowing(stmts []ast.Stmt, i int, watch map[string]string, lookup bool) goReadRes {
-	for j := i + 1; j < len(stmts) && j <= i+8; j++ {
-		ifs, ok := stmts[j].(*ast.IfStmt)
-		if !ok {
-			continue
-		}
-		switch condKind(ifs.Cond, watch) {
-		case "absent":
-			return w.absentBody(ifs.Body, watch)
-		case "present":
-			if b, ok := ifs.Else.(*ast.BlockStmt); ok {
-				return w.absentBody(b, watch)
-			}
-			res := newGoReadRes(envStatusOptional)
-			w.trailingDefault(stmts[j+1:], &res)
-			return res
-		}
+	res, _ := w.classifyFollowingFound(stmts, i, watch)
+	if res != nil {
+		return *res
 	}
 	if lookup {
 		return newGoReadRes(envStatusUnknown)
 	}
 	return newGoReadRes(envStatusRequired)
+}
+
+// classifyFollowingFound looks for an emptiness, presence or flag check on the watched variables
+// among the next statements. It returns nil when none is found.
+func (w *goWalker) classifyFollowingFound(stmts []ast.Stmt, i int, watch map[string]string) (*goReadRes, bool) {
+	for j := i + 1; j < len(stmts) && j <= i+8; j++ {
+		ifs, ok := stmts[j].(*ast.IfStmt)
+		if !ok {
+			continue
+		}
+		if res := w.classifyIf(ifs, stmts[j+1:], watch); res != nil {
+			return res, true
+		}
+	}
+	return nil, false
+}
+
+func (w *goWalker) classifyIf(ifs *ast.IfStmt, rest []ast.Stmt, watch map[string]string) *goReadRes {
+	switch condKind(ifs.Cond, watch) {
+	case "absent":
+		r := w.absentBody(ifs.Body, watch)
+		return &r
+	case "present":
+		if b, ok := ifs.Else.(*ast.BlockStmt); ok {
+			r := w.absentBody(b, watch)
+			return &r
+		}
+		r := newGoReadRes(envStatusOptional)
+		w.trailingDefault(rest, &r)
+		return &r
+	case "flag":
+		r := newGoReadRes(envStatusOptional)
+		return &r
+	}
+	return nil
+}
+
+// guardInFunction finds a later check on an assigned variable anywhere in the enclosing function,
+// for `if dir == "" { dir = os.Getenv("X") }` followed by `if dir == "" { dir = fallback }`.
+func (w *goWalker) guardInFunction(after token.Pos, watch map[string]string) *goReadRes {
+	if w.body == nil {
+		return nil
+	}
+	var found *goReadRes
+	ast.Inspect(w.body, func(n ast.Node) bool {
+		if found != nil {
+			return false
+		}
+		if ifs, ok := n.(*ast.IfStmt); ok && ifs.Pos() > after {
+			if res := w.classifyIf(ifs, nil, watch); res != nil {
+				found = res
+				return false
+			}
+		}
+		return true
+	})
+	return found
 }
 
 // trailingDefault finds `return "fallback"` / `return fallbackParam` right after a presence guard.
@@ -432,12 +491,20 @@ func condKind(cond ast.Expr, watch map[string]string) string {
 	case *ast.BinaryExpr:
 		switch c.Op {
 		case token.LAND:
-			if condKind(c.X, watch) == "present" || condKind(c.Y, watch) == "present" {
+			x, y := condKind(c.X, watch), condKind(c.Y, watch)
+			if x == "present" || y == "present" {
 				return "present"
 			}
+			if x == "flag" || y == "flag" {
+				return "flag"
+			}
 		case token.LOR:
-			if condKind(c.X, watch) == "absent" || condKind(c.Y, watch) == "absent" {
+			x, y := condKind(c.X, watch), condKind(c.Y, watch)
+			if x == "absent" || y == "absent" {
 				return "absent"
+			}
+			if x == "flag" || y == "flag" {
+				return "flag"
 			}
 		case token.EQL, token.NEQ:
 			if ce, ok := c.X.(*ast.CallExpr); ok {
@@ -456,11 +523,14 @@ func condKind(cond ast.Expr, watch map[string]string) string {
 			if id == nil || watch[id.Name] != "val" {
 				return ""
 			}
-			if s, ok := stringLit(lit); ok && s == "" {
-				if c.Op == token.EQL {
-					return "absent"
+			if s, ok := stringLit(lit); ok {
+				if s == "" {
+					if c.Op == token.EQL {
+						return "absent"
+					}
+					return "present"
 				}
-				return "present"
+				return "flag" // compared with a concrete value: the variable acts as a switch
 			}
 		case token.GTR, token.LEQ:
 			// len(v) > 0 / len(v) <= 0
@@ -633,6 +703,10 @@ func (w *goWalker) contextStatus(stack []ast.Node, res goReadRes) goReadRes {
 		}
 		return newGoReadRes(envStatusUnknown)
 	case *ast.CallExpr:
+		if sel, ok := p.Fun.(*ast.SelectorExpr); !(ok && sel.Sel.Name == "Or" && isIdentNamed(sel.X, "cmp")) {
+			// passed straight to another function: that function decides, so it cannot be told here
+			return newGoReadRes(envStatusUnknown)
+		}
 		if sel, ok := p.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Or" && isIdentNamed(sel.X, "cmp") {
 			out := newGoReadRes(envStatusOptional)
 			out.hasDefault = true
