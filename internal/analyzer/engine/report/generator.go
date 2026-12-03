@@ -391,15 +391,38 @@ func GenerateMarkdownReport(res *engine.CanonicalAnalysisResult) string {
 	sb.WriteString("## 16. Environment / Deployment\n\n")
 	if len(res.Environment.Variables) > 0 {
 		sb.WriteString("### Environment Variables\n\n")
-		sb.WriteString("| Variable | Inferred Type | Required | Source |\n|---|---|---|---|\n")
+		sb.WriteString("| Variable | Type | Status | Exposure | Default | Evidence |\n|---|---|---|---|---|---|\n")
 		for _, v := range res.Environment.Variables {
-			req := "No"
-			if v.Required {
-				req = "Yes"
+			status := v.Status
+			if status == "" {
+				status = "unknown"
+				if v.Required {
+					status = "required"
+				}
 			}
-			sb.WriteString(fmt.Sprintf("| `%s` | `%s` | %s | `%s` |\n", v.Name, v.InferredType, req, v.Source))
+			exposure := v.Exposure
+			if exposure == "" {
+				exposure = "server"
+			}
+			def := "-"
+			if v.DefaultValue != nil && *v.DefaultValue != "" {
+				def = "`" + strings.ReplaceAll(*v.DefaultValue, "`", "'") + "`"
+			} else if v.HasDefault {
+				def = "yes"
+			}
+			ev := v.Source
+			if v.SourceCount > 1 {
+				ev = fmt.Sprintf("%s (+%d more)", v.Source, v.SourceCount-1)
+			}
+			sb.WriteString(fmt.Sprintf("| `%s` | `%s` | %s | %s | %s | `%s` |\n", v.Name, v.InferredType, status, exposure, def, ev))
 		}
 		sb.WriteString("\n")
+		if res.Environment.EnvExample != "" {
+			sb.WriteString("### Generated .env.example\n\n")
+			sb.WriteString("Names only; secret and masked values are never included.\n\n```dotenv\n")
+			sb.WriteString(res.Environment.EnvExample)
+			sb.WriteString("```\n\n")
+		}
 	}
 	sb.WriteString(fmt.Sprintf("- **Docker Available:** %v\n", res.Deployment.DockerAvailable))
 	if len(res.Deployment.DockerfilePaths) > 0 {

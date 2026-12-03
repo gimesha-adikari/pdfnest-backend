@@ -280,6 +280,7 @@ func ExecutePipeline(
 	res.Dependencies.Development = facts.DevDeps
 	res.Routes = facts.Routes
 	res.Environment.Variables = facts.Environment
+	res.Environment.EnvExample = parsers.GenerateEnvExample(facts.Environment)
 	res.Setup = facts.Setup
 	res.Testing = facts.Testing
 	res.Deployment = facts.Deployment
