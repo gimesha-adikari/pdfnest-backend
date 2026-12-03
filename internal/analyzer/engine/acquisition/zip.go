@@ -69,7 +69,7 @@ func ExtractZipArchive(
 	r, err := zip.OpenReader(resolvedPath)
 	if err != nil {
 		_ = sandbox.Cleanup()
-		return nil, fmt.Errorf("open zip archive: %w", err)
+		return nil, fmt.Errorf("%w: %v", ErrInvalidArchive, err)
 	}
 	defer r.Close()
 

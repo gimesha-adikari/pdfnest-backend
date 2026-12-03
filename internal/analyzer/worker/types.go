@@ -85,18 +85,20 @@ func (s ScopeConfig) ToExclusionConfig() exclusion.Config {
 type AnalyzerJob struct {
 	// AdmissionIdentity is populated by the trusted API after session ownership
 	// verification. Guests and legacy queued jobs use one shared empty bucket.
-	AdmissionIdentity  string            `json:"admissionIdentity,omitempty"`
-	JobVersion         string            `json:"jobVersion"`
-	TaskID             string            `json:"taskId"`
-	SessionID          string            `json:"sessionId"`
-	SourceType         engine.SourceType `json:"sourceType"`
-	GitURL             string            `json:"gitUrl,omitempty"`
-	StagedArchivePath  string            `json:"stagedArchivePath,omitempty"`
-	Scope              ScopeConfig       `json:"scope"`
-	SelectedDomains    []string          `json:"selectedDomains,omitempty"`
-	DeepAst            bool              `json:"deepAst,omitempty"`
-	EnableAi           bool              `json:"enableAi,omitempty"`
-	SourceArtifactHash string            `json:"sourceArtifactHash,omitempty"`
+	AdmissionIdentity string            `json:"admissionIdentity,omitempty"`
+	JobVersion        string            `json:"jobVersion"`
+	TaskID            string            `json:"taskId"`
+	SessionID         string            `json:"sessionId"`
+	SourceType        engine.SourceType `json:"sourceType"`
+	GitURL            string            `json:"gitUrl,omitempty"`
+	StagedArchivePath string            `json:"stagedArchivePath,omitempty"`
+	Scope             ScopeConfig       `json:"scope"`
+	SelectedDomains   []string          `json:"selectedDomains,omitempty"`
+	DeepAst           bool              `json:"deepAst,omitempty"`
+	EnableAi          bool              `json:"enableAi,omitempty"`
+	// RepositoryName is the display name chosen at upload; it replaces the storage object name.
+	RepositoryName     string `json:"repositoryName,omitempty"`
+	SourceArtifactHash string `json:"sourceArtifactHash,omitempty"`
 }
 
 // TaskProgress records the real-time execution state of an ongoing analysis with explicit lifecycle timestamps.

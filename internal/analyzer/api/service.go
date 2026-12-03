@@ -327,6 +327,7 @@ func (s *Service) Analyze(ctx context.Context, ownerIdentity, sessionID string, 
 		SelectedDomains:   selectedDomains,
 		DeepAst:           req.DeepAst,
 		EnableAi:          req.EnableAi,
+		RepositoryName:    session.RepositoryName,
 	}
 
 	jobJSON, err := json.Marshal(job)

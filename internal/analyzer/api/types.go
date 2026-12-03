@@ -116,6 +116,7 @@ type TaskStatusResponse struct {
 	ProgressPercent int               `json:"progressPercent"`
 	StageMessage    string            `json:"stageMessage"`
 	ErrorMessage    string            `json:"errorMessage,omitempty"`
+	ErrorCode       string            `json:"errorCode,omitempty"`
 	UpdatedAt       time.Time         `json:"updatedAt"`
 }
 

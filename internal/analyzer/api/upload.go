@@ -52,8 +52,8 @@ func (ctrl *Controller) UploadArchive(c *fiber.Ctx) error {
 	magic := make([]byte, 4)
 	if _, err := io.ReadFull(file, magic); err != nil || string(magic) != "PK\x03\x04" {
 		return c.Status(fiber.StatusBadRequest).JSON(APIError{
-			Code:    "INVALID_ARCHIVE",
-			Message: "Uploaded file is not a valid ZIP archive format.",
+			Code:    ErrCodeInvalidArchive,
+			Message: "The file is not a valid ZIP archive.",
 		})
 	}
 

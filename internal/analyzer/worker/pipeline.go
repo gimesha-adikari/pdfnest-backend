@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"pdfnest-backend/internal/analyzer/engine"
@@ -163,6 +165,14 @@ func ExecutePipeline(
 
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+
+	if name := SafeRepositoryName(job.RepositoryName); name != "" {
+		acqResult.RepositoryName = name
+	}
+
+	if inv.IncludedFiles == 0 {
+		return nil, acquisition.ErrNothingAnalyzable
 	}
 
 	repoNameStr := acqResult.RepositoryName
@@ -373,4 +383,30 @@ func ExecutePipeline(
 	}
 
 	return res, nil
+}
+
+var uuidNameRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// SafeRepositoryName reduces a user-supplied name to a display-safe base name: no folders,
+// no .zip extension, no control characters, and never a bare storage UUID. Empty means "unknown".
+func SafeRepositoryName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.TrimSuffix(name, ".zip")
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.TrimSpace(name)
+	if name == "" || uuidNameRe.MatchString(name) {
+		return ""
+	}
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	return name
 }

@@ -90,7 +90,12 @@ func NewTaskProgressAdapter() *TaskProgressAdapter {
 // Adapt transforms worker.TaskProgress into public TaskStatusResponse.
 func (a *TaskProgressAdapter) Adapt(p worker.TaskProgress) TaskStatusResponse {
 	p = worker.PublicTaskProgress(p)
+	code := ""
+	if p.ErrorMessage != "" {
+		code = worker.FailureCodeForMessage(p.ErrorMessage)
+	}
 	return TaskStatusResponse{
+		ErrorCode:       code,
 		TaskID:          p.TaskID,
 		SessionID:       p.SessionID,
 		Status:          p.Status,

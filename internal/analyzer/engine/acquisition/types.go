@@ -53,6 +53,12 @@ var (
 	ErrArchiveSymlinkRejected = errors.New("acquisition: archive symlink entries are rejected for security")
 
 	// ErrSandboxEscape is returned when a resolved path escapes the sandbox root boundary.
+	// ErrInvalidArchive means the file is not a readable ZIP archive.
+	ErrInvalidArchive = errors.New("acquisition: file is not a valid ZIP archive")
+
+	// ErrNothingAnalyzable means no file remained after exclusions.
+	ErrNothingAnalyzable = errors.New("acquisition: no analyzable files remained after exclusions")
+
 	ErrSandboxEscape = errors.New("acquisition: path escapes sandbox root boundary")
 
 	// ErrInvalidAnalysisID is returned when an invalid analysis/session ID is supplied.

@@ -259,9 +259,10 @@ func (ctrl *Controller) GetResult(c *fiber.Ctx) error {
 			})
 		}
 		if errors.Is(err, ErrAnalysisFailed) {
+			message := publicAnalysisFailure(err)
 			return c.Status(fiber.StatusUnprocessableEntity).JSON(APIError{
-				Code:    ErrCodeUnprocessable,
-				Message: publicAnalysisFailure(err),
+				Code:    worker.FailureCodeForMessage(message),
+				Message: message,
 			})
 		}
 		return c.Status(fiber.StatusInternalServerError).JSON(APIError{
