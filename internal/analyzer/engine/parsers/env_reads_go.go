@@ -307,7 +307,7 @@ func (w *goWalker) visitList(stmts []ast.Stmt) {
 			case lookup:
 				res = newGoReadRes(envStatusUnknown)
 			default:
-				res = newGoReadRes(envStatusRequired)
+				res = newGoReadRes(envStatusUnknown)
 			}
 			w.record(call, res, w.lineOf(call))
 		case *ast.IfStmt:
@@ -379,7 +379,7 @@ func (w *goWalker) classifyFollowing(stmts []ast.Stmt, i int, watch map[string]s
 	if lookup {
 		return newGoReadRes(envStatusUnknown)
 	}
-	return newGoReadRes(envStatusRequired)
+	return newGoReadRes(envStatusUnknown)
 }
 
 // classifyFollowingFound looks for an emptiness, presence or flag check on the watched variables
@@ -655,7 +655,7 @@ func (w *goWalker) visitExprs(root ast.Node, _ []ast.Node) {
 			return true
 		}
 		if rc, lookup := readCall(ce); rc != nil && rc == ce && !w.claimed[ce.Pos()] {
-			res := newGoReadRes(envStatusRequired)
+			res := newGoReadRes(envStatusUnknown)
 			if lookup {
 				res = newGoReadRes(envStatusUnknown)
 			}

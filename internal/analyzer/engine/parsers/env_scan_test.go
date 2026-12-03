@@ -33,23 +33,24 @@ func TestScanJSEnv(t *testing.T) {
 		src  string
 		want map[string]string
 	}{
-		{"dot read is required", `const a = process.env.FOO;`, map[string]string{"FOO": "required|-"}},
-		{"bracket read", `const a = process.env["BAR_BAZ"];`, map[string]string{"BAR_BAZ": "required|-"}},
+		{"bare dot read is unknown", `const a = process.env.FOO;`, map[string]string{"FOO": "unknown|-"}},
+		{"bare bracket read is unknown", `const a = process.env["BAR_BAZ"];`, map[string]string{"BAR_BAZ": "unknown|-"}},
 		{"or default", `const p = process.env.PORT || 3000;`, map[string]string{"PORT": "optional|3000"}},
 		{"nullish string default", `const h = process.env.HOST ?? "0.0.0.0";`, map[string]string{"HOST": "optional|0.0.0.0"}},
-		{"non-literal default hides value", `const h = process.env.A || process.env.B;`, map[string]string{"A": "optional|+", "B": "required|-"}},
+		{"non-literal default hides value", `const h = process.env.A || process.env.B;`, map[string]string{"A": "optional|+", "B": "unknown|-"}},
 		{"non-null assertion", `const k = process.env.KEY!;`, map[string]string{"KEY": "required|-"}},
 		{"if guard", "if (process.env.DEBUG) { x() }", map[string]string{"DEBUG": "optional|-"}},
 		{"comparison flag", `const on = process.env.FLAG === "1";`, map[string]string{"FLAG": "optional|-"}},
 		{"negated guard that throws", "if (!process.env.TOKEN_URL) { throw new Error('x') }", map[string]string{"TOKEN_URL": "required|-"}},
 		{"negated guard without exit", "const x = !process.env.MAYBE;", map[string]string{"MAYBE": "unknown|-"}},
+		{"assigned then checked is not tracked", "const t = process.env.STRICT_T;\nif (!t) { throw new Error('x') }", map[string]string{"STRICT_T": "unknown|-"}},
 		{"passed to a function is unknown", `const e = resolve(initial ?? process.env.ENGINE);`, map[string]string{"ENGINE": "unknown|-"}},
 		{"arrow returns the read", `const r = { A: () => process.env.NEXT_PUBLIC_FLAG_A };`, map[string]string{"NEXT_PUBLIC_FLAG_A": "unknown|-"}},
 		{"empty default is not a default", `const r = process.env.EMPTYD || "";`, map[string]string{"EMPTYD": "optional|"}},
-		{"import.meta.env", `const u = import.meta.env.VITE_API;`, map[string]string{"VITE_API": "required|-"}},
-		{"next public", `fetch(process.env.NEXT_PUBLIC_API_URL + "/x")`, map[string]string{"NEXT_PUBLIC_API_URL": "required|-"}},
-		{"template literal expression", "const u = `${process.env.NEXT_PUBLIC_BASE}/v1`;", map[string]string{"NEXT_PUBLIC_BASE": "required|-"}},
-		{"destructuring", `const { A, B = "x", C: renamed } = process.env;`, map[string]string{"A": "required|-", "B": "optional|x", "C": "required|-"}},
+		{"import.meta.env bare read", `const u = import.meta.env.VITE_API;`, map[string]string{"VITE_API": "unknown|-"}},
+		{"next public", `fetch(process.env.NEXT_PUBLIC_API_URL + "/x")`, map[string]string{"NEXT_PUBLIC_API_URL": "unknown|-"}},
+		{"template literal expression", "const u = `${process.env.NEXT_PUBLIC_BASE}/v1`;", map[string]string{"NEXT_PUBLIC_BASE": "unknown|-"}},
+		{"destructuring", `const { A, B = "x", C: renamed } = process.env;`, map[string]string{"A": "unknown|-", "B": "optional|x", "C": "unknown|-"}},
 		// negatives
 		{"comment line", "// uses process.env.NOPE here", map[string]string{}},
 		{"block comment", "/* process.env.NOPE */ const a = 1;", map[string]string{}},
@@ -75,6 +76,8 @@ func TestScanPythonEnv(t *testing.T) {
 		want map[string]string
 	}{
 		{"environ index is strict", `x = os.environ["DB_URL"]`, map[string]string{"DB_URL": "required|-"}},
+		{"strict: guard exits", "tok = os.getenv(\"STRICT_P\")\nif tok is None:\n    sys.exit(1)\n", map[string]string{"STRICT_P": "required|-"}},
+		{"bare get is unknown", `x = os.getenv("BARE_P")`, map[string]string{"BARE_P": "unknown|-"}},
 		{"environ get default", `x = os.environ.get("MODE", "dev")`, map[string]string{"MODE": "optional|dev"}},
 		{"getenv default int", `x = os.getenv("WORKERS", 4)`, map[string]string{"WORKERS": "optional|4"}},
 		{"getenv keyword free default expr", `x = os.getenv("A", compute())`, map[string]string{"A": "optional|+"}},
@@ -156,9 +159,12 @@ func TestScanGoEnv(t *testing.T) {
 		body string
 		want map[string]string
 	}{
-		{"bare getenv required", `func f() { dsn := os.Getenv("DSN"); use(dsn) }`, map[string]string{"DSN": "required|-"}},
+		{"bare getenv is unknown", `func f() { dsn := os.Getenv("DSN"); use(dsn) }`, map[string]string{"DSN": "unknown|-"}},
 		{"empty check with default", `func f() { p := os.Getenv("PORT"); if p == "" { p = "8080" }; use(p) }`, map[string]string{"PORT": "optional|8080"}},
 		{"empty check fatal", `func f() { s := os.Getenv("JWT_URL"); if s == "" { log.Fatal("x") }; use(s) }`, map[string]string{"JWT_URL": "required|-"}},
+		{"bare assign is unknown", `func f() { dsn := os.Getenv("BARE_GO"); use(dsn) }`, map[string]string{"BARE_GO": "unknown|-"}},
+		{"bare var decl is unknown", `func f() { var v = os.Getenv("BARE_VAR"); use(v) }`, map[string]string{"BARE_VAR": "unknown|-"}},
+		{"strict: explicit error return on missing", `func f() error { v := os.Getenv("STRICT_G"); if v == "" { return fmt.Errorf("missing") }; use(v); return nil }`, map[string]string{"STRICT_G": "required|-"}},
 		{"empty check returns error", `func f() error { s := os.Getenv("DB_URL"); if s == "" { return errors.New("x") }; use(s); return nil }`, map[string]string{"DB_URL": "required|-"}},
 		{"empty check plain return is optional", `func f() { s := os.Getenv("REDIS_HOST"); if s == "" { return }; use(s) }`, map[string]string{"REDIS_HOST": "optional|-"}},
 		{"presence guard", `func f() { s := os.Getenv("OPT"); if s != "" { use(s) } }`, map[string]string{"OPT": "optional|-"}},
@@ -171,14 +177,14 @@ func TestScanGoEnv(t *testing.T) {
 		{"comparison flag", `func f() bool { return os.Getenv("FLAGGED") == "1" }`, map[string]string{"FLAGGED": "optional|-"}},
 		{"cmp.Or default", `func f() string { return cmp.Or(os.Getenv("ORV"), "dflt") }`, map[string]string{"ORV": "optional|dflt"}},
 		{"if init present", `func f() { if v := os.Getenv("INIT"); v != "" { use(v) } }`, map[string]string{"INIT": "optional|-"}},
-		{"constant name", "const EnvHost = \"HOST_NAME\"\nfunc f() { h := os.Getenv(EnvHost); use(h) }", map[string]string{"HOST_NAME": "required|-"}},
+		{"constant name", "const EnvHost = \"HOST_NAME\"\nfunc f() { h := os.Getenv(EnvHost); use(h) }", map[string]string{"HOST_NAME": "unknown|-"}},
 		{"passed to another function is unknown", `func f() { use(os.Getenv("DELEGATED")) }`, map[string]string{"DELEGATED": "unknown|-"}},
 		{"flag comparison on the variable", `func f() { v := os.Getenv("SWITCHED"); if v != "false" && v != "0" { use(v) } }`, map[string]string{"SWITCHED": "optional|-"}},
 		{"guard in an outer block", `func f() { dir := os.Getenv("A_DIR"); if dir == "" { dir = os.Getenv("B_DIR") }; if dir == "" { dir = join("x") }; use(dir) }`, map[string]string{"A_DIR": "optional|+", "B_DIR": "optional|+"}},
 		{"helper with fallback param", "func getEnv(key, fallback string) string { if v := os.Getenv(key); v != \"\" { return v }; return fallback }\nfunc f() { use(getEnv(\"H1\", \"dv\")); use(getEnv(\"H2\", computed())) }",
 			map[string]string{"H1": "optional|dv", "H2": "optional|+"}},
 		{"strict helper", "func mustEnv(key string) string { v := os.Getenv(key); if v == \"\" { panic(\"missing\") }; return v }\nfunc f() { use(mustEnv(\"M1\")) }", map[string]string{"M1": "required|-"}},
-		{"helper without semantics is bare", "func raw(key string) string { return os.Getenv(key) }\nfunc f() { use(raw(\"R1\")) }", map[string]string{"R1": "required|-"}},
+		{"helper without semantics is unknown", "func raw(key string) string { return os.Getenv(key) }\nfunc f() { use(raw(\"R1\")) }", map[string]string{"R1": "unknown|-"}},
 		// negatives
 		{"dynamic key", `func f(k string) { use(os.Getenv(k)) }`, map[string]string{}},
 		{"comment", "// os.Getenv(\"NOPE\")\nfunc f() {}", map[string]string{}},
@@ -407,6 +413,8 @@ func TestGenerateEnvExample(t *testing.T) {
 	assert.NotContains(t, out, "<credentials>")
 	assert.Contains(t, out, "# required; exposed to the browser\nNEXT_PUBLIC_API_URL=")
 	assert.Contains(t, out, "# optional\nAPI_PORT=8080")
+	assert.Contains(t, out, "# exposed to the browser\nNEXT_PUBLIC_MODE=") // unknown status carries no label
+	assert.NotContains(t, out, "unknown")
 	assert.Contains(t, out, "# ---- API ----")
 	assert.Contains(t, out, "# ---- NEXT ----")
 	assert.True(t, strings.HasSuffix(out, "\n"))

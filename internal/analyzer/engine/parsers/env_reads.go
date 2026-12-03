@@ -150,7 +150,7 @@ func jsReadStatus(toks []envTok, start, end int) (status string, hasDef bool, de
 		}
 		return envStatusUnknown, false, "", false
 	}
-	return envStatusRequired, false, "", false
+	return envStatusUnknown, false, "", false // bare read: no default, no guard, no strict evidence
 }
 
 // jsDestructure parses the entries of "{ A, B: alias, C = 'x' }" ending at the closing brace index.
@@ -194,7 +194,7 @@ func jsDestructure(file string, toks []envTok, closeIdx int) []envObs {
 		if isP(toks, j, ":") { // rename: A: alias
 			j += 2
 		}
-		status, hasDef, def, hasLit := envStatusRequired, false, "", false
+		status, hasDef, def, hasLit := envStatusUnknown, false, "", false
 		if isP(toks, j, "=") {
 			v, lit, _ := literalAt(toks, j+1)
 			status, hasDef, def, hasLit = envStatusOptional, true, v, lit && endsDestructureEntry(toks, j+1, closeIdx)

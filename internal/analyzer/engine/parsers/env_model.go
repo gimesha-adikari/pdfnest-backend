@@ -349,15 +349,16 @@ func GenerateEnvExample(vars []engine.EnvironmentVariable) string {
 	for _, g := range names {
 		sb.WriteString("\n# ---- " + g + " ----\n")
 		for _, v := range groups[g] {
-			status := v.Status
-			if status == "" {
-				status = envStatusUnknown
+			var notes []string
+			if v.Status == envStatusRequired || v.Status == envStatusOptional {
+				notes = append(notes, v.Status) // unknown carries no label
 			}
-			comment := "# " + status
 			if v.Exposure == envExposureBrowser {
-				comment += "; exposed to the browser"
+				notes = append(notes, "exposed to the browser")
 			}
-			sb.WriteString(comment + "\n")
+			if len(notes) > 0 {
+				sb.WriteString("# " + strings.Join(notes, "; ") + "\n")
+			}
 			value := envPlaceholder(v)
 			if v.InferredType != engine.EnvVarSecret && v.DefaultValue != nil && *v.DefaultValue != "" &&
 				!strings.Contains(*v.DefaultValue, maskedCredentials) && !strings.Contains(*v.DefaultValue, maskedValue) &&
