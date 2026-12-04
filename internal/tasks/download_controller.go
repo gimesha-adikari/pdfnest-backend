@@ -249,15 +249,20 @@ func accountOwnerNotDeleted(ctx context.Context, ownerID string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	allowed, err := accountOwnerNotDeletedInDB(ctx, config.DB, ownerID)
-	return err == nil && allowed
+	if err == nil && allowed {
+		return true
+	}
+	// Denial is unchanged (fail closed); this only records why, as a rate-limited code with no identifiers.
+	ledgerDenialLog.log(classifyLedgerDenial(allowed, err))
+	return false
 }
 
 func accountOwnerNotDeletedInDB(ctx context.Context, db *gorm.DB, ownerID string) (bool, error) {
 	if db == nil {
-		return false, errors.New("account deletion database unavailable")
+		return false, errLedgerDatabaseUnavailable
 	}
 	if !isUUID(ownerID) {
-		return false, errors.New("account task owner is not a UUID")
+		return false, errLedgerOwnerNotUUID
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -268,7 +273,7 @@ func accountOwnerNotDeletedInDB(ctx context.Context, db *gorm.DB, ownerID string
 		return false, err
 	}
 	if !present {
-		return false, errors.New("account deletion ledger unavailable")
+		return false, errLedgerTableMissing
 	}
 	var deleted bool
 	if err := db.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM public.account_storage_cleanups WHERE user_id = ?)", ownerID).Scan(&deleted).Error; err != nil {
