@@ -80,6 +80,9 @@ func main() {
 		if err := config.ValidateBackendDurabilitySchema(config.DB); err != nil {
 			log.Fatalf("Backend durability schema requires an approved migration: %v", err)
 		}
+		// Visibility only: a missing account cleanup ledger denies signed-in task reads (and disables account deletion)
+		// without failing startup, so make it loud here.
+		config.CheckAccountCleanupLedgerAtStartup(config.DB)
 	}
 	if err := workerClient.ConfigureDurability(config.DB); err != nil {
 		log.Fatalf("Worker result durability unavailable: %v", err)
