@@ -1312,6 +1312,33 @@ The authoritative release sequence coordinates Worker PR #13, the transactional 
    - Verify cross-user preview-session owner isolation across distinct guest and user tokens.
    - Verify async task completion, durable token downloads, and billing reservation workflows.
 
+### 7.1 Account Cleanup Ledger Migration (`20261105_account_cleanup`)
+
+The durability migration is **not** the last migration a managed environment needs. The account deletion ledger is created by a second, separate migration:
+
+| Item | Value |
+| --- | --- |
+| Migration file | `config/migrations/20261105_account_cleanup.up.sql` (do not edit; it is reviewed as-is) |
+| Order | **After** `20261029_backend_durability.up.sql` (it raises `backend durability marker missing` otherwise) |
+| Creates | `public.account_storage_cleanups`, the `last_delete_confirmed_at` column on `public.studio_storage_object_retirements`, and marker `20261105_account_cleanup_v1` |
+| Idempotent | Yes, once the durability marker exists (`CREATE ... IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `ON CONFLICT DO NOTHING`) |
+
+Apply it in the same maintenance window as Phase 3 (after Step 5 of the sequence above, before or together with the backend deploy), using the same credential-safe `PGPASSFILE` procedure. Backend startup never creates this table.
+
+**Verification (read-only):**
+
+```sql
+SELECT to_regclass('public.account_storage_cleanups');
+```
+
+*Expected: one row with value `account_storage_cleanups`. A NULL result means the migration has not been applied.*
+
+Optionally confirm the marker: `SELECT version FROM public.backend_durability_schema WHERE version = '20261105_account_cleanup_v1';` (expected: 1 row).
+
+**Symptom of the table being absent:** the check is deliberately fail-closed, so signed-in users get **HTTP 403** when polling or downloading their own tasks (`/v1/tasks/<id>`), and account deletion is disabled. Guest tasks are unaffected. In managed environments the backend logs one `[SCHEMA ERROR] account cleanup ledger table public.account_storage_cleanups is missing ...` line at startup (startup still succeeds), and while it stays missing, denied reads log a rate-limited `[TASK AUTH] account task read denied: reason=ledger_table_missing` line (at most one per reason every 5 minutes, never including user, task or token identifiers). Other reason codes are `ledger_query_error`, `ledger_database_unavailable`, `owner_not_uuid` and `owner_deleted`.
+
+**Local development** does not use this runbook: `run_dev.sh` applies the migration to the local database through `scripts/dev-apply-account-cleanup-ledger.sh` (see `README.md`). `server migrate` still refuses outside managed environments.
+
 ---
 
 ## 8. Rollback Procedures & Safeguards

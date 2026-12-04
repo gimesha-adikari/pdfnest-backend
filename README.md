@@ -150,6 +150,18 @@ go fmt ./...
 go test ./...
 ```
 
+### Local account cleanup ledger
+
+Signed-in users can only read their own tasks when `public.account_storage_cleanups`
+exists (the check fails closed with 403, and account deletion is disabled without it).
+`server migrate` refuses to run outside managed environments and the local database is
+built by AutoMigrate, so `run_dev.sh` runs `scripts/dev-apply-account-cleanup-ledger.sh`
+after PostgreSQL is ready. It is idempotent (skips when the table exists), dev-only
+(refuses in canary/staging/production or on a non-local host), applies the unmodified
+`config/migrations/20261105_account_cleanup.up.sql`, and creates the dev durability
+marker that migration requires. Set `SKIP_ACCOUNT_CLEANUP_LEDGER=1` to skip it. If you
+start the backend another way (for example `go run .`), run the script once by hand.
+
 ## Notes
 
 - Request bodies are limited to 100 MB.
