@@ -591,6 +591,17 @@ if ! start_postgresql; then
 fi
 
 #############################################
+# Local account cleanup ledger (dev only, idempotent)
+#############################################
+
+# Signed-in task reads fail closed (403) without public.account_storage_cleanups.
+# Apply the unmodified migration locally; skipped when the table already exists
+# or SKIP_ACCOUNT_CLEANUP_LEDGER=1. A failure warns but never blocks startup.
+if ! bash "$ROOT_DIR/scripts/dev-apply-account-cleanup-ledger.sh"; then
+    warning "Could not apply the account cleanup ledger; signed-in task reads may return 403."
+fi
+
+#############################################
 # Development port
 #############################################
 
