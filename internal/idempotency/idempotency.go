@@ -79,6 +79,11 @@ func CalculateFingerprint(c *fiber.Ctx) (string, error) {
 			if key == "language" || key == "languages" || key == "language_mode" {
 				continue
 			}
+			// Passwords never enter the stored fingerprint: an unkeyed hash of a
+			// password next to the file hash could be guessed offline.
+			if key == "password" || key == "file_password" {
+				continue
+			}
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
