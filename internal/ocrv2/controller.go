@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"pdfnest-backend/internal/billing"
 	"pdfnest-backend/internal/idempotency"
 	"pdfnest-backend/internal/identity"
 	"pdfnest-backend/internal/uploads"
@@ -271,6 +273,11 @@ func (c *Controller) CreateStructuredJob(cctx *fiber.Ctx) error {
 	if requestID == "" {
 		requestID = uuid.NewString()
 	}
+	// A billed job is admitted under the dispatch ID its reservation is tied
+	// to, so the job ledger row links to the reservation before dispatch.
+	if dispatchID := billing.OCRV2DispatchID(cctx); dispatchID != "" {
+		requestID = dispatchID
+	}
 	policy := RoutingPolicy(strings.ToUpper(strings.TrimSpace(cctx.FormValue("routing_policy", string(RoutingAuto)))))
 	if !validPolicy(policy) {
 		return cctx.Status(fiber.StatusBadRequest).JSON(Error{Code: ErrInvalidInput, Message: "Unsupported structured OCR routing policy."})
@@ -443,11 +450,26 @@ func (c *Controller) JobResult(cctx *fiber.Ctx) error {
 }
 
 func (c *Controller) CancelJob(cctx *fiber.Ctx) error {
-	job, err := c.service.CancelJob(cctx.UserContext(), cctx.Params("job_id"), c.owner(cctx))
+	jobID, owner := cctx.Params("job_id"), c.owner(cctx)
+	job, err := c.service.CancelJob(cctx.UserContext(), jobID, owner)
 	if err != nil {
 		return cctx.Status(errorStatus(err)).JSON(Error{Code: errorCode(err), Message: publicMessage(err)})
 	}
+	// An accepted cancel that did not find the job already succeeded releases
+	// any credit reserved for it; its result is then never served. A failed
+	// release is retried by the job ledger (cancelled status) or the
+	// reservation janitor, so the cancel itself still succeeds.
+	if !jobSucceeded(job.Status) {
+		if releaseErr := billing.ReleaseOCRV2JobForOwner(cctx.UserContext(), jobID, owner); releaseErr != nil {
+			log.Printf("[OCR V2] cancelled job reservation release failed job=%s err=%v", jobID, releaseErr)
+		}
+	}
 	return cctx.JSON(publicJobStatus(job))
+}
+
+func jobSucceeded(status string) bool {
+	status = strings.ToUpper(strings.TrimSpace(status))
+	return status == "SUCCEEDED" || status == "COMPLETED"
 }
 
 func (c *Controller) owner(cctx *fiber.Ctx) string {
@@ -555,7 +577,7 @@ func errorStatus(err error) int {
 		return fiber.StatusConflict
 	case "FORBIDDEN":
 		return fiber.StatusForbidden
-	case ErrResultExpired:
+	case ErrResultExpired, ErrJobCancelled:
 		return fiber.StatusGone
 	case ErrEngineUnavailable:
 		return fiber.StatusServiceUnavailable
@@ -616,6 +638,8 @@ func publicMessage(err error) string {
 		return "OCR V2 result is not ready."
 	case ErrResultExpired:
 		return "OCR V2 result is no longer available."
+	case ErrJobCancelled:
+		return "This job was cancelled, so its result is not available."
 	case "FORBIDDEN":
 		return "You are not authorized to access this OCR V2 job."
 	default:

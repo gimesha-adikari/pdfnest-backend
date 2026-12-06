@@ -70,6 +70,9 @@ func RegisterRoutes(router fiber.Router, controller *Controller, stores ...*iden
 	guestStructuredBindIdentity := bindAuthenticatedIdentity()
 	guestStructuredUpload := uploads.Prepare()
 	guestStructuredExecution := limiter.Default.Middleware()
+	// PDF-to-Markdown V2 also bills signed-in users when the job is created,
+	// behind billing.OCRV2AccountBillingEnv (off by default); see
+	// billing.UseJobReservation.
 	// The V2 products use their own existing product billing profiles. Markup's
 	// default Smart-mode operation is bounded at four units; neither route is
 	// charged as generic full OCR extraction. Processing mode remains a worker
@@ -81,7 +84,7 @@ func RegisterRoutes(router fiber.Router, controller *Controller, stores ...*iden
 	router.Get("/v2/ocr/markup/jobs/:job_id", guestStructuredIdentity, guestStructuredBindIdentity, controller.JobStatus)
 	router.Get("/v2/ocr/markup/jobs/:job_id/result", guestStructuredIdentity, guestStructuredBindIdentity, controller.MarkupJobResult)
 	router.Delete("/v2/ocr/markup/jobs/:job_id", guestStructuredIdentity, guestStructuredBindIdentity, controller.CancelJob)
-	router.Post("/v2/ocr/pdf-to-markdown-v2/jobs", guestStructuredIdentity, guestStructuredBindIdentity, guestStructuredUpload, guestStructuredExecution, idempotency.UseWithReplay(nil, controller.ReplayStructuredJob), billing.UseGuestOnly(billing.ConvertPDFToMarkdown), controller.CreateStructuredJob)
+	router.Post("/v2/ocr/pdf-to-markdown-v2/jobs", guestStructuredIdentity, guestStructuredBindIdentity, guestStructuredUpload, guestStructuredExecution, idempotency.UseWithReplay(nil, controller.ReplayStructuredJob), billing.UseJobReservation(billing.ConvertPDFToMarkdown), controller.CreateStructuredJob)
 	router.Get("/v2/ocr/pdf-to-markdown-v2/jobs/:job_id", guestStructuredIdentity, guestStructuredBindIdentity, controller.JobStatus)
 	router.Get("/v2/ocr/pdf-to-markdown-v2/jobs/:job_id/result", guestStructuredIdentity, guestStructuredBindIdentity, controller.StructuredJobResult)
 	router.Delete("/v2/ocr/pdf-to-markdown-v2/jobs/:job_id", guestStructuredIdentity, guestStructuredBindIdentity, controller.CancelJob)
