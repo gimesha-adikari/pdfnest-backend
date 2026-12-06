@@ -522,3 +522,77 @@ func TestMarkdownV2CancelByAnotherUserIsRefused(t *testing.T) {
 		t.Fatalf("a foreign cancel released the reservation: %+v", got)
 	}
 }
+
+func (e *v2BillingEnv) result(jobID string) (int, map[string]any) {
+	e.t.Helper()
+	return e.do(http.MethodGet, markdownV2Jobs+"/"+jobID+"/result", true, nil)
+}
+
+func TestMarkdownV2CancelledJobResultIsRefused(t *testing.T) {
+	cases := []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"cancel_requested_with_result", map[string]any{"status": "cancel_requested", "result_key": "set"}},
+		{"cancelled_with_result", map[string]any{"status": "cancelled", "result_key": "set"}},
+		{"cancel_requested_without_result", map[string]any{"status": "cancel_requested"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newV2BillingEnv(t, "normal", true)
+			jobID := e.create(nil)
+			e.cancel(jobID)
+			if tc.fields["result_key"] != nil {
+				tc.fields["result_key"] = markdownResultKey(jobID)
+			}
+			e.worker.set(jobID, tc.fields)
+			status, body := e.result(jobID)
+			if status != fiber.StatusGone || body["code"] != ErrJobCancelled {
+				t.Fatalf("a cancelled job's result must be refused with 410 %s, got %d %v", ErrJobCancelled, status, body)
+			}
+			e.requireReleased()
+		})
+	}
+}
+
+func TestMarkdownV2SucceededJobResultIsServed(t *testing.T) {
+	e := newV2BillingEnv(t, "normal", true)
+	jobID := e.create(nil)
+	e.worker.set(jobID, map[string]any{"status": "succeeded", "result_key": markdownResultKey(jobID)})
+	status, body := e.result(jobID)
+	if status != fiber.StatusOK || body["schema_version"] != "test" {
+		t.Fatalf("a succeeded job's result must be served, got %d %v", status, body)
+	}
+	e.requireCharged()
+}
+
+func TestStructuredResultCancelGuardIsLimitedToMarkdownV2(t *testing.T) {
+	for _, tc := range []struct {
+		profile string
+		status  string
+		wantErr string
+	}{
+		{ProfilePDFMarkdownV2, "CANCELLED", ErrJobCancelled},
+		{ProfilePDFMarkdownV2, "cancel_requested", ErrJobCancelled},
+		{ProfilePDFMarkdownV2, "succeeded", ""},
+		// Document extraction V2 is not billed this way; it keeps serving.
+		{ProfileDocumentExtractionV2, "cancelled", ""},
+		{ProfileDocumentExtractionV2, "cancel_requested", ""},
+	} {
+		t.Run(tc.profile+"_"+tc.status, func(t *testing.T) {
+			async := &fakeAsyncInvoker{job: &JobStatus{JobID: "123e4567-e89b-12d3-a456-426614174000", Status: tc.status, Profile: tc.profile, ResultKey: "jobs/ocr_v2/structured/result.json", OwnerIdentity: "owner"}}
+			service := NewService(&fakeInvoker{})
+			service.jobs = async
+			result, err := service.GetOwnedStructuredResult(t.Context(), async.job.JobID, "owner")
+			if tc.wantErr == "" {
+				if err != nil || len(result) == 0 {
+					t.Fatalf("expected the result to be served, got %v", err)
+				}
+				return
+			}
+			if errorCode(err) != tc.wantErr || errorStatus(err) != fiber.StatusGone {
+				t.Fatalf("expected %s (410), got %v", tc.wantErr, err)
+			}
+		})
+	}
+}

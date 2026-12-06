@@ -577,7 +577,7 @@ func errorStatus(err error) int {
 		return fiber.StatusConflict
 	case "FORBIDDEN":
 		return fiber.StatusForbidden
-	case ErrResultExpired:
+	case ErrResultExpired, ErrJobCancelled:
 		return fiber.StatusGone
 	case ErrEngineUnavailable:
 		return fiber.StatusServiceUnavailable
@@ -638,6 +638,8 @@ func publicMessage(err error) string {
 		return "OCR V2 result is not ready."
 	case ErrResultExpired:
 		return "OCR V2 result is no longer available."
+	case ErrJobCancelled:
+		return "This job was cancelled, so its result is not available."
 	case "FORBIDDEN":
 		return "You are not authorized to access this OCR V2 job."
 	default:

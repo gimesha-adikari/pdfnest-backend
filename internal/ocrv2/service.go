@@ -266,10 +266,21 @@ func (s *Service) GetOwnedStructuredResult(ctx context.Context, jobID, ownerIden
 	if job.Profile != ProfileDocumentExtractionV2 && job.Profile != ProfilePDFMarkdownV2 {
 		return nil, &RequestError{Code: ErrInvalidInput}
 	}
+	// An accepted cancel releases a PDF-to-Markdown V2 job's charge, so its
+	// result is refused even when the worker finished one (the worker keeps
+	// a cancel sticky over a late success).
+	if job.Profile == ProfilePDFMarkdownV2 && jobCancelled(job.Status) {
+		return nil, &WorkerError{Code: ErrJobCancelled, Message: "PDF to Markdown V2 job was cancelled"}
+	}
 	if !job.ResultAvailable() {
 		return nil, &WorkerError{Code: ErrResultNotReady, Message: "Structured OCR result is not ready"}
 	}
 	return structuredJobs.GetStructuredResult(ctx, jobID)
+}
+
+func jobCancelled(status string) bool {
+	status = strings.ToLower(strings.TrimSpace(status))
+	return status == "cancelled" || status == "cancel_requested"
 }
 
 func (s *Service) GetOwnedMarkupArtifact(ctx context.Context, jobID, ownerIdentity string) (*ArtifactResult, error) {

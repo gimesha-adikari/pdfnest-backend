@@ -33,6 +33,9 @@ const (
 	ErrPasswordRequired     = "PASSWORD_REQUIRED"
 	ErrWrongPassword        = "WRONG_PASSWORD"
 	ErrInvalidConfiguration = "INVALID_CONFIGURATION"
+	// A cancelled job's result is never served, even if the worker produced
+	// one: an accepted cancel releases the job's charge.
+	ErrJobCancelled = "JOB_CANCELLED"
 )
 
 type RequestError struct {
