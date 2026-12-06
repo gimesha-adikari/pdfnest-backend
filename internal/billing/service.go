@@ -492,8 +492,14 @@ func (s *Service) Release(reservationID string) error {
 		if tx == nil {
 			return errors.New("billing database not configured")
 		}
-		return tx.Model(&config.BillingReservation{}).Where("id = ? AND status = ?", reservationID, "reserved").Updates(map[string]interface{}{"status": "released", "updated_at": time.Now()}).Error
+		return releaseTransaction(tx, reservationID)
 	})
+}
+
+// releaseTransaction releases a reservation that is still reserved. Committed
+// or already released reservations are left unchanged.
+func releaseTransaction(tx *gorm.DB, reservationID string) error {
+	return tx.Model(&config.BillingReservation{}).Where("id = ? AND status = ?", reservationID, "reserved").Updates(map[string]interface{}{"status": "released", "updated_at": time.Now()}).Error
 }
 
 func activeReservationTotals(tx *gorm.DB, userID string, now time.Time) (reservationTotals, error) {

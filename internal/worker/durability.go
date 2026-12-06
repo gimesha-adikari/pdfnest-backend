@@ -36,6 +36,17 @@ const WorkerResultRetention = 24 * time.Hour
 var ErrDurabilityUnavailable = errors.New("worker ownership ledger unavailable")
 var ErrDispatchUncertain = errors.New("worker submission outcome requires reconciliation")
 
+// ocrV2SubmitPath is the queued OCR V2 submission route recorded in the ledger.
+const ocrV2SubmitPath = "/internal/ocr/v2/jobs"
+
+// SettleOCRV2Job settles usage tied to an OCR V2 job when the ledger records
+// a terminal worker status (succeeded, failed or cancelled) for it. It runs
+// inside recordStatus's transaction with that transaction's handle: an error
+// rolls back the ledger update so the next status read retries settlement.
+// requestID is the dispatch request ID the job was admitted under. It is
+// supplied at startup by the billing package; nil disables settlement.
+var SettleOCRV2Job func(ctx context.Context, tx *gorm.DB, requestID, status string) error
+
 // DurabilityStore has no dependency on Redis. Its DB must be migrated before
 // installation. The optional HTTP client is for bounded reconciliation requests.
 type DurabilityStore struct {
@@ -418,6 +429,14 @@ func (s *DurabilityStore) recordStatus(ctx context.Context, id string, data []by
 			updates["result_key"] = key
 			updates["metadata_key"] = metadata
 			updates["expires_at"] = now.Add(WorkerResultRetention)
+			// A terminal row returned above, so a recorded success never settles
+			// twice. A failed/cancelled snapshot (uncertain_result) is re-read
+			// until retention ends; settlement must therefore be idempotent.
+			if row.SubmitPath == ocrV2SubmitPath && SettleOCRV2Job != nil {
+				if err := SettleOCRV2Job(dbctx, tx, row.RequestID, status.Status); err != nil {
+					return fmt.Errorf("settle OCR V2 job usage: %w", err)
+				}
+			}
 		} else if row.State == "uncertain_result" {
 			updates["state"] = "active"
 			updates["expires_at"] = nil

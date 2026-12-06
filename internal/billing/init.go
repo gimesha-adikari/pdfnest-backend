@@ -6,6 +6,7 @@ import (
 	"log"
 	"pdfnest-backend/internal/models"
 	"pdfnest-backend/internal/tasks"
+	"pdfnest-backend/internal/worker"
 )
 
 var GuestQuota *GuestQuotaStore
@@ -25,6 +26,7 @@ func Initialize(guestQuota *GuestQuotaStore) {
 			return ErrReservationKindAmbiguous
 		}
 	}
+	worker.SettleOCRV2Job = SettleOCRV2Job
 	tasks.StaleTaskBillingHandlerWithKind = func(reservationID, reservationKind string) {
 		if err := Default.ReleaseAsync(context.Background(), reservationID, ReservationKind(reservationKind)); err != nil {
 			log.Printf("[BILLING TASK FINALIZATION] release reservation %q failed: %v", reservationID, err)
