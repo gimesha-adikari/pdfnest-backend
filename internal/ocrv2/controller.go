@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -449,11 +450,26 @@ func (c *Controller) JobResult(cctx *fiber.Ctx) error {
 }
 
 func (c *Controller) CancelJob(cctx *fiber.Ctx) error {
-	job, err := c.service.CancelJob(cctx.UserContext(), cctx.Params("job_id"), c.owner(cctx))
+	jobID, owner := cctx.Params("job_id"), c.owner(cctx)
+	job, err := c.service.CancelJob(cctx.UserContext(), jobID, owner)
 	if err != nil {
 		return cctx.Status(errorStatus(err)).JSON(Error{Code: errorCode(err), Message: publicMessage(err)})
 	}
+	// An accepted cancel that did not find the job already succeeded releases
+	// any credit reserved for it; its result is then never served. A failed
+	// release is retried by the job ledger (cancelled status) or the
+	// reservation janitor, so the cancel itself still succeeds.
+	if !jobSucceeded(job.Status) {
+		if releaseErr := billing.ReleaseOCRV2JobForOwner(cctx.UserContext(), jobID, owner); releaseErr != nil {
+			log.Printf("[OCR V2] cancelled job reservation release failed job=%s err=%v", jobID, releaseErr)
+		}
+	}
 	return cctx.JSON(publicJobStatus(job))
+}
+
+func jobSucceeded(status string) bool {
+	status = strings.ToUpper(strings.TrimSpace(status))
+	return status == "SUCCEEDED" || status == "COMPLETED"
 }
 
 func (c *Controller) owner(cctx *fiber.Ctx) string {

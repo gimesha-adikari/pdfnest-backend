@@ -437,3 +437,88 @@ func TestOtherV2RoutesAreNotReservedForSignedInUsers(t *testing.T) {
 		t.Fatalf("only PDF-to-Markdown V2 may reserve, got %+v", rows)
 	}
 }
+
+func (e *v2BillingEnv) cancel(jobID string) map[string]any {
+	e.t.Helper()
+	status, body := e.do(http.MethodDelete, markdownV2Jobs+"/"+jobID, true, nil)
+	if status != fiber.StatusOK {
+		e.t.Fatalf("cancel: status=%d body=%v", status, body)
+	}
+	return body
+}
+
+func TestMarkdownV2CancelReleases(t *testing.T) {
+	for _, start := range []string{"queued", "running"} {
+		t.Run(start, func(t *testing.T) {
+			e := newV2BillingEnv(t, "normal", true)
+			jobID := e.create(nil)
+			e.worker.set(jobID, map[string]any{"status": start})
+			e.pollStatus(jobID)
+			if body := e.cancel(jobID); body["status"] != "CANCELLED" {
+				t.Fatalf("expected an accepted cancel, got %v", body)
+			}
+			e.requireReleased()
+			// A repeated cancel, the worker's final cancelled status, and a late
+			// success after the cancel are all no-ops.
+			e.cancel(jobID)
+			e.worker.set(jobID, map[string]any{"status": "cancelled", "error_code": ErrCancelled})
+			e.pollStatus(jobID)
+			e.requireReleased()
+		})
+	}
+}
+
+func TestMarkdownV2LateSuccessAfterCancelDoesNotCharge(t *testing.T) {
+	e := newV2BillingEnv(t, "normal", true)
+	jobID := e.create(nil)
+	e.cancel(jobID)
+	e.requireReleased()
+	e.worker.set(jobID, map[string]any{"status": "succeeded", "result_key": markdownResultKey(jobID)})
+	e.pollStatus(jobID)
+	if err := worker.RunDurabilityOnce(t.Context(), time.Now().Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	e.requireReleased()
+}
+
+func TestMarkdownV2CancelAfterSuccessKeepsCharge(t *testing.T) {
+	e := newV2BillingEnv(t, "normal", true)
+	jobID := e.create(nil)
+	e.worker.set(jobID, map[string]any{"status": "succeeded", "result_key": markdownResultKey(jobID)})
+	// No poll recorded the success before the cancel; the cancel's own owned
+	// status read records it, and the worker answers the cancel with success.
+	if body := e.cancel(jobID); body["status"] != "SUCCEEDED" {
+		t.Fatalf("a finished job must report success to the cancel, got %v", body)
+	}
+	e.requireCharged()
+	e.cancel(jobID)
+	e.pollStatus(jobID)
+	e.requireCharged()
+}
+
+func TestMarkdownV2CancelByAnotherUserIsRefused(t *testing.T) {
+	e := newV2BillingEnv(t, "normal", true)
+	jobID := e.create(nil)
+	otherID := uuid.NewString()
+	now := time.Now()
+	if err := e.db.Create(&config.User{ID: otherID, Email: otherID + "@v2-billing.invalid", Role: "user", Status: "active", EmailVerified: true, CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+		t.Fatal(err)
+	}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"user_id": otherID, "role": "user", "exp": now.Add(time.Hour).Unix()}).SignedString([]byte("v2-billing-test-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodDelete, markdownV2Jobs+"/"+jobID, nil)
+	request.AddCookie(&http.Cookie{Name: "auth_token", Value: token})
+	response, err := e.app.Test(request, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != fiber.StatusForbidden {
+		t.Fatalf("expected a foreign cancel to be forbidden, got %d", response.StatusCode)
+	}
+	if got := e.usage(); got.status != "reserved" {
+		t.Fatalf("a foreign cancel released the reservation: %+v", got)
+	}
+}

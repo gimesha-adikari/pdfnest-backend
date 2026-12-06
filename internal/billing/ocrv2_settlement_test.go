@@ -287,3 +287,84 @@ func TestOCRV2LedgerReconciliationSettlesReservations(t *testing.T) {
 		})
 	}
 }
+
+func (f ocrV2Fixture) ledgerRow(t *testing.T, owner string) string {
+	t.Helper()
+	jobID := uuid.NewString()
+	row := models.WorkerResultOwnership{ID: uuid.NewString(), RequestID: f.requestID, RequestHash: "hash", WorkerJobID: jobID, OwnerIdentity: owner, SubmitPath: "/internal/ocr/v2/jobs", Profile: "PDF_MARKDOWN_V2", SourceKeys: `["jobs/ocr_v2/structured/input/source.pdf"]`, State: "active", NextAttemptAt: time.Now()}
+	if err := f.db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	return jobID
+}
+
+func TestReleaseOCRV2JobForOwnerReleasesOnceForTheOwner(t *testing.T) {
+	f := newOCRV2Fixture(t)
+	jobID := f.ledgerRow(t, f.userID)
+	for i := 0; i < 2; i++ {
+		if err := ReleaseOCRV2JobForOwner(context.Background(), jobID, f.userID); err != nil {
+			t.Fatalf("release %d: %v", i, err)
+		}
+	}
+	f.requireReleased(t, f.usage(t))
+	// A late success after the cancel release does not charge.
+	f.settle(t, "succeeded")
+	f.requireReleased(t, f.usage(t))
+}
+
+func TestReleaseOCRV2JobForOwnerChecksOwnership(t *testing.T) {
+	f := newOCRV2Fixture(t)
+	other, _ := createTestUserAndSub(f.db)
+	jobID := f.ledgerRow(t, f.userID)
+	if err := ReleaseOCRV2JobForOwner(context.Background(), jobID, other); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.usage(t); got.status != "reserved" {
+		t.Fatalf("another identity released the reservation: %+v", got)
+	}
+	// A ledger row owned by someone else never releases the owner's credit.
+	foreignJob := f.ledgerRowWithRequest(t, other)
+	if err := ReleaseOCRV2JobForOwner(context.Background(), foreignJob, f.userID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.usage(t); got.status != "reserved" {
+		t.Fatalf("a foreign ledger row released the reservation: %+v", got)
+	}
+}
+
+func (f ocrV2Fixture) ledgerRowWithRequest(t *testing.T, owner string) string {
+	t.Helper()
+	jobID := uuid.NewString()
+	row := models.WorkerResultOwnership{ID: uuid.NewString(), RequestID: f.requestID + "-foreign", RequestHash: "hash", WorkerJobID: jobID, OwnerIdentity: owner, SubmitPath: "/internal/ocr/v2/jobs", Profile: "PDF_MARKDOWN_V2", SourceKeys: `["jobs/ocr_v2/structured/input/other.pdf"]`, State: "active", NextAttemptAt: time.Now()}
+	if err := f.db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Point a reservation of the owner at the foreign request too, so only the
+	// ownership check stops the release.
+	if err := f.db.Model(&config.BillingReservation{}).Where("id = ?", f.reservation.ID).Update("task_id", OCRV2ReservationTaskID(row.RequestID)).Error; err != nil {
+		t.Fatal(err)
+	}
+	return jobID
+}
+
+func TestReleaseOCRV2JobForOwnerKeepsCharges(t *testing.T) {
+	f := newOCRV2Fixture(t)
+	jobID := f.ledgerRow(t, f.userID)
+	f.settle(t, "succeeded")
+	if err := ReleaseOCRV2JobForOwner(context.Background(), jobID, f.userID); err != nil {
+		t.Fatal(err)
+	}
+	f.requireCharged(t, f.usage(t))
+}
+
+func TestReleaseOCRV2JobForOwnerWithoutReservationIsNoOp(t *testing.T) {
+	f := newOCRV2Fixture(t)
+	for _, args := range [][2]string{{uuid.NewString(), f.userID}, {"", f.userID}, {uuid.NewString(), ""}} {
+		if err := ReleaseOCRV2JobForOwner(context.Background(), args[0], args[1]); err != nil {
+			t.Fatalf("release %v: %v", args, err)
+		}
+	}
+	if got := f.usage(t); got.status != "reserved" {
+		t.Fatalf("an unrelated release changed the reservation: %+v", got)
+	}
+}
