@@ -543,6 +543,10 @@ func errorStatus(err error) int {
 		return fiber.StatusUnprocessableEntity
 	case ErrWordGeometryUnavailable, ErrTextNotFound, ErrAnnotationWriteFailure:
 		return fiber.StatusUnprocessableEntity
+	case ErrPasswordRequired, ErrWrongPassword:
+		return fiber.StatusUnprocessableEntity
+	case ErrInvalidConfiguration:
+		return fiber.StatusServiceUnavailable
 	case ErrTaskStorageUnavailable:
 		return fiber.StatusServiceUnavailable
 	case ErrNotFound:
@@ -598,6 +602,12 @@ func publicMessage(err error) string {
 		return "The requested text was not found in the document."
 	case ErrAnnotationWriteFailure:
 		return "The requested markup could not be written to the PDF."
+	case ErrPasswordRequired:
+		return "This PDF is password-protected. Unlock it and try again."
+	case ErrWrongPassword:
+		return "The PDF password was rejected. Check the password and try again."
+	case ErrInvalidConfiguration:
+		return "Document processing is temporarily unavailable. Please try again later."
 	case ErrTaskStorageUnavailable:
 		return "OCR V2 job persistence is temporarily unavailable."
 	case ErrNotFound:

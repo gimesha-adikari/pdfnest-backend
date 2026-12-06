@@ -28,6 +28,11 @@ const (
 	ErrWordGeometryUnavailable      = "WORD_GEOMETRY_NOT_AVAILABLE"
 	ErrTextNotFound                 = "TEXT_NOT_FOUND"
 	ErrAnnotationWriteFailure       = "ANNOTATION_WRITE_FAILURE"
+	// Terminal job failures reported by the worker for encrypted inputs and
+	// for an invalid engine configuration. They arrive as a job error_code.
+	ErrPasswordRequired     = "PASSWORD_REQUIRED"
+	ErrWrongPassword        = "WRONG_PASSWORD"
+	ErrInvalidConfiguration = "INVALID_CONFIGURATION"
 )
 
 type RequestError struct {
