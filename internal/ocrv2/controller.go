@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"pdfnest-backend/internal/billing"
 	"pdfnest-backend/internal/idempotency"
 	"pdfnest-backend/internal/identity"
 	"pdfnest-backend/internal/uploads"
@@ -270,6 +271,11 @@ func (c *Controller) CreateStructuredJob(cctx *fiber.Ctx) error {
 	requestID := strings.TrimSpace(cctx.Get("X-Request-ID"))
 	if requestID == "" {
 		requestID = uuid.NewString()
+	}
+	// A billed job is admitted under the dispatch ID its reservation is tied
+	// to, so the job ledger row links to the reservation before dispatch.
+	if dispatchID := billing.OCRV2DispatchID(cctx); dispatchID != "" {
+		requestID = dispatchID
 	}
 	policy := RoutingPolicy(strings.ToUpper(strings.TrimSpace(cctx.FormValue("routing_policy", string(RoutingAuto)))))
 	if !validPolicy(policy) {
