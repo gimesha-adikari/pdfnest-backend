@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
 	"pdfnest-backend/config"
 	"strconv"
 	"strings"
@@ -112,7 +113,11 @@ func (s *GuestQuotaStore) reserveWithLimits(ctx context.Context, guestID string,
 
 	var limitErr error
 
-	err = s.rdb.Watch(ctx, func(tx *redis.Tx) error {
+	// The check and the write run under WATCH on the guest's state key, so a
+	// reservation that raced another write is retried from a fresh read rather
+	// than admitted on stale counts. A refused reservation writes nothing.
+	err = watchReservation(ctx, s.rdb, []string{stateKey}, func(tx *redis.Tx) error {
+		limitErr = nil
 		state, err := s.loadState(ctx, tx, guestID)
 		if err != nil {
 			return err
@@ -158,7 +163,7 @@ func (s *GuestQuotaStore) reserveWithLimits(ctx context.Context, guestID string,
 			return nil
 		})
 		return err
-	}, stateKey)
+	})
 
 	if limitErr != nil {
 		return nil, limitErr
@@ -337,15 +342,43 @@ func (s *GuestQuotaStore) hasReservation(ctx context.Context, reservationID stri
 	return exists > 0, nil
 }
 
+// Bounds for retrying a guest quota transaction that lost a WATCH race. Every
+// lost race means another write to the same guest's keys committed, so the
+// attempts only run out under sustained contention on one guest.
+const (
+	watchMaxAttempts  = 32
+	watchBackoffBase  = time.Millisecond
+	watchBackoffLimit = 32 * time.Millisecond
+)
+
+// watchReservation runs fn as a WATCH/MULTI transaction on keys, retrying when
+// a concurrent write invalidated the watch. Between attempts it waits a random
+// delay below a doubling cap so that contenders for one guest do not retry in
+// lockstep. fn must re-read everything it decides on, as each attempt starts
+// from the current stored state.
 func watchReservation(ctx context.Context, client *redis.Client, keys []string, fn func(*redis.Tx) error) error {
 	var err error
-	for attempt := 0; attempt < 16; attempt++ {
+	backoff := watchBackoffBase
+	for attempt := 0; attempt < watchMaxAttempts; attempt++ {
 		err = client.Watch(ctx, fn, keys...)
 		if !errors.Is(err, redis.TxFailedErr) {
 			return err
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if attempt == watchMaxAttempts-1 {
+			break
+		}
+		timer := time.NewTimer(rand.N(backoff) + 1)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		if backoff < watchBackoffLimit {
+			backoff *= 2
 		}
 	}
 	return err
