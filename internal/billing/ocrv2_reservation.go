@@ -1,13 +1,10 @@
 package billing
 
 import (
-	"errors"
 	"log"
 	"os"
 	"strings"
 
-	"pdfnest-backend/internal/analyzer/engine/ai"
-	"pdfnest-backend/internal/analyzer/engine/parsers"
 	"pdfnest-backend/internal/idempotency"
 	"pdfnest-backend/internal/identity"
 
@@ -24,14 +21,6 @@ const OCRV2AccountBillingEnv = "PDF_TO_MARKDOWN_V2_ACCOUNT_BILLING_ENABLED"
 // V2 job's reservation is tied to. The job must be submitted under this ID so
 // the job ledger can settle the reservation.
 const LocalOCRV2DispatchID = "billing_ocrv2_dispatch_id"
-
-// A reservation failure that is not a BillingError may carry database or driver
-// detail, so the client gets only this. The code is deliberately not
-// BILLING_ERROR, which the frontend treats as a usage limit.
-const (
-	ocrV2BillingUnavailableCode    = "BILLING_UNAVAILABLE"
-	ocrV2BillingUnavailableMessage = "Unable to process request."
-)
 
 // OCRV2AccountBillingEnabled reports whether signed-in V2 job billing is on.
 func OCRV2AccountBillingEnabled() bool {
@@ -76,18 +65,9 @@ func UseJobReservation(tool Tool) fiber.Handler {
 		dispatchID := uuid.NewString()
 		reservation, err := Default.ReserveWithTaskID(identityID, tool, pages, images, c.Path(), OCRV2ReservationTaskID(dispatchID))
 		if err != nil {
-			safeErr := ai.ScrubSecrets(parsers.MaskSensitiveText(err.Error()))
-			log.Printf("[BILLING] V2 job reserve failed user=%s tool=%s path=%s err=%s", identityID, tool.Name, c.Path(), safeErr)
+			// A refused V2 create also frees its key, whatever the reason.
 			idempotency.Release(c, nil)
-			var berr *BillingError
-			if errors.As(err, &berr) {
-				berr.Tool = tool.Name
-				return c.Status(fiber.StatusTooManyRequests).JSON(berr)
-			}
-			return c.Status(fiber.StatusPaymentRequired).JSON(fiber.Map{
-				"code":    ocrV2BillingUnavailableCode,
-				"message": ocrV2BillingUnavailableMessage,
-			})
+			return reservationFailed(c, tool, "user="+identityID, err)
 		}
 		if strings.TrimSpace(reservation.ID) == "" {
 			// Free billing mode: nothing was reserved and nothing will settle.
