@@ -2,7 +2,9 @@ package billing
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"pdfnest-backend/internal/storage"
 	"strings"
@@ -14,6 +16,24 @@ import (
 )
 
 type Estimator func(c *fiber.Ctx) (pages int, images int, err error)
+
+// estimateInputError marks an estimate failure caused by the request itself,
+// such as a malformed JSON body or a source file that is not a readable PDF.
+// Its message is returned to the client unchanged with 400. Any estimate error
+// not marked this way is treated as internal and never shown to the client.
+type estimateInputError struct{ err error }
+
+func (e *estimateInputError) Error() string { return e.err.Error() }
+func (e *estimateInputError) Unwrap() error { return e.err }
+
+// estimateSourceError marks a failure to fetch the stored object a request
+// names. Storage reports a missing object and an unreachable store the same
+// way, and its text carries keys and storage detail, so the client gets only a
+// generic message (see estimateFailed).
+type estimateSourceError struct{ err error }
+
+func (e *estimateSourceError) Error() string { return e.err.Error() }
+func (e *estimateSourceError) Unwrap() error { return e.err }
 
 type Tool struct {
 	Name        string
@@ -101,7 +121,7 @@ func EstimateSourceTrackerFromBody(field string) Estimator {
 	return func(c *fiber.Ctx) (int, int, error) {
 		var payload map[string]any
 		if err := json.Unmarshal(c.Body(), &payload); err != nil {
-			return 0, 0, err
+			return 0, 0, &estimateInputError{err}
 		}
 
 		raw, _ := payload[field].(string)
@@ -112,13 +132,19 @@ func EstimateSourceTrackerFromBody(field string) Estimator {
 
 		tmpPath, cleanup, err := storage.ResolveObject(c.Context(), raw, "billing-", ".pdf")
 		if err != nil {
-			return 0, 0, fmt.Errorf("failed to fetch file for billing estimate: %w", err)
+			return 0, 0, &estimateSourceError{fmt.Errorf("failed to fetch file for billing estimate: %w", err)}
 		}
 		defer cleanup()
 
 		pages, err := api.PageCountFile(tmpPath)
 		if err != nil {
-			return 0, 0, err
+			// Opening the resolved file failed: an internal error naming a
+			// local path. Anything else is pdfcpu rejecting the PDF itself.
+			var pathErr *fs.PathError
+			if errors.As(err, &pathErr) {
+				return 0, 0, err
+			}
+			return 0, 0, &estimateInputError{err}
 		}
 
 		return pages, 0, nil
@@ -630,7 +656,7 @@ func EstimateOCRMarkupPDF(boxField string) Estimator {
 
 		var boxes []ocrBoxPage
 		if err := json.Unmarshal([]byte(raw), &boxes); err != nil {
-			return 0, 0, err
+			return 0, 0, &estimateInputError{err}
 		}
 
 		seen := make(map[int]struct{})

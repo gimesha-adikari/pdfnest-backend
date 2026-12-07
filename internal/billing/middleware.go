@@ -43,6 +43,45 @@ func reservationFailed(c *fiber.Ctx, tool Tool, subject string, err error) error
 	})
 }
 
+// The answer to an estimate that failed because a stored source object could
+// not be fetched. It stays 400, as every estimate failure was before, because
+// storage reports a missing or expired object exactly as it reports an
+// unreachable store, and a 503 would invite retries that cannot succeed.
+const (
+	estimateSourceUnavailableCode    = "ESTIMATE_SOURCE_UNAVAILABLE"
+	estimateSourceUnavailableMessage = "The source file could not be read."
+)
+
+// estimateFailed answers a request whose usage could not be estimated. An
+// estimateInputError is about the request itself and keeps its message and
+// 400, as before. Every other failure is logged with secrets masked and never
+// echoed: a source-fetch failure gets a generic 400 and any unclassified error
+// the generic 503 of reservationFailed. Both release the idempotency key so a
+// corrected or later retry with the same key is not refused as a duplicate.
+func estimateFailed(c *fiber.Ctx, tool Tool, subject string, err error) error {
+	var inputErr *estimateInputError
+	if errors.As(err, &inputErr) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	safeErr := ai.ScrubSecrets(parsers.MaskSensitiveText(err.Error()))
+	log.Printf("[BILLING] estimate failed %s tool=%s path=%s err=%s", subject, tool.Name, c.Path(), safeErr)
+	idempotency.Release(c, nil)
+
+	var sourceErr *estimateSourceError
+	if errors.As(err, &sourceErr) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"code":    estimateSourceUnavailableCode,
+			"message": estimateSourceUnavailableMessage,
+			"error":   estimateSourceUnavailableMessage,
+		})
+	}
+	return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+		"code":    billingUnavailableCode,
+		"message": billingUnavailableMessage,
+	})
+}
+
 func Use(tool Tool) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		identityType, _ := c.Locals(identity.LocalIdentityType).(string)
@@ -59,9 +98,7 @@ func Use(tool Tool) fiber.Handler {
 
 		pages, images, err := EstimateFromRequest(c, tool)
 		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"error": err.Error(),
-			})
+			return estimateFailed(c, tool, "user="+identityID, err)
 		}
 
 		reservation, err := Default.Reserve(identityID, tool, pages, images, c.Path())
@@ -119,7 +156,7 @@ func runGuestQuota(c *fiber.Ctx, tool Tool, identityID string) error {
 
 	pages, images, err := EstimateFromRequest(c, tool)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return estimateFailed(c, tool, "guest", err)
 	}
 
 	ctx := identity.RequestContext(c)
