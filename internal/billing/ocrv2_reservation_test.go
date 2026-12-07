@@ -225,9 +225,9 @@ func TestUseJobReservationLimitAnswers429AndReleasesIdempotency(t *testing.T) {
 	}
 }
 
-// ocrV2UnclassifiedBody is everything a client may learn about a reservation
+// unavailableBody is everything a client may learn about a reservation
 // failure that is not a deliberate billing error.
-const ocrV2UnclassifiedBody = `{"code":"BILLING_UNAVAILABLE","message":"Unable to process request."}`
+const unavailableBody = `{"code":"BILLING_UNAVAILABLE","message":"Unable to process request."}`
 
 func assertIdempotencyReleased(t *testing.T, userID, key string) {
 	t.Helper()
@@ -348,7 +348,7 @@ func TestUseJobReservationHidesUnclassifiedErrors(t *testing.T) {
 			call := &ocrV2ReservationCall{}
 			app := ocrV2ReservationApp(string(identity.TypeUser), userID, call, accepted)
 			status, body := postOCRV2(t, app, "internal-key")
-			if status != fiber.StatusPaymentRequired || body != ocrV2UnclassifiedBody || call.ran {
+			if status != fiber.StatusServiceUnavailable || body != unavailableBody || call.ran {
 				t.Fatalf("status=%d ran=%v body=%s", status, call.ran, body)
 			}
 			for _, fragment := range tc.leaked {
@@ -359,7 +359,7 @@ func TestUseJobReservationHidesUnclassifiedErrors(t *testing.T) {
 			assertIdempotencyReleased(t, userID, "internal-key")
 
 			line := logged.String()
-			if !strings.Contains(line, "V2 job reserve failed") || !strings.Contains(line, "err=") {
+			if !strings.Contains(line, "[BILLING] reserve failed") || !strings.Contains(line, "err=") {
 				t.Fatalf("the real error must be logged, got %q", line)
 			}
 			if strings.Contains(line, password) {
@@ -369,10 +369,10 @@ func TestUseJobReservationHidesUnclassifiedErrors(t *testing.T) {
 	}
 }
 
-func TestUseJobReservationBillingFailureAnswers402AndReleasesIdempotency(t *testing.T) {
+func TestUseJobReservationBillingFailureAnswers503AndReleasesIdempotency(t *testing.T) {
 	db, userID := signedInOCRV2(t, "normal", true)
 	// A storage failure inside the reservation transaction is not a quota
-	// error; it keeps classic's 402 but not its error text.
+	// error; it answers 503 without the error text.
 	if err := db.Exec("DROP TABLE task_completions").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -380,16 +380,16 @@ func TestUseJobReservationBillingFailureAnswers402AndReleasesIdempotency(t *test
 	call := &ocrV2ReservationCall{}
 	app := ocrV2ReservationApp(string(identity.TypeUser), userID, call, accepted)
 	status, body := postOCRV2(t, app, "failure-key")
-	if status != fiber.StatusPaymentRequired || call.ran || body != ocrV2UnclassifiedBody {
-		t.Fatalf("expected a generic 402 before the controller, got %d ran=%v body=%s", status, call.ran, body)
+	if status != fiber.StatusServiceUnavailable || call.ran || body != unavailableBody {
+		t.Fatalf("expected a generic 503 before the controller, got %d ran=%v body=%s", status, call.ran, body)
 	}
 	if !strings.Contains(logged.String(), "task_completions") {
 		t.Fatalf("the real error must be logged, got %q", logged.String())
 	}
 	assertIdempotencyReleased(t, userID, "failure-key")
 	status, body = postOCRV2(t, app, "failure-key")
-	if status != fiber.StatusPaymentRequired {
-		t.Fatalf("same-key retry after 402 must be re-evaluated, got %d body=%s", status, body)
+	if status != fiber.StatusServiceUnavailable {
+		t.Fatalf("same-key retry after 503 must be re-evaluated, got %d body=%s", status, body)
 	}
 }
 

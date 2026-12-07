@@ -152,8 +152,8 @@ func TestNormalModeGuestMiddlewarePreservesUnavailableStoreErrorPriority(t *test
 		t.Fatalf("request failed: %v", err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != fiber.StatusInternalServerError {
-		t.Fatalf("expected missing guest billing store to remain a 500, got %d", response.StatusCode)
+	if response.StatusCode != fiber.StatusServiceUnavailable {
+		t.Fatalf("expected a missing guest billing store to answer 503, got %d", response.StatusCode)
 	}
 	if estimateCalled {
 		t.Fatal("normal mode should preserve the existing store check before estimation")
