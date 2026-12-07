@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 
+	"pdfnest-backend/internal/analyzer/engine/ai"
+	"pdfnest-backend/internal/analyzer/engine/parsers"
 	"pdfnest-backend/internal/idempotency"
 	"pdfnest-backend/internal/identity"
 
@@ -22,6 +24,14 @@ const OCRV2AccountBillingEnv = "PDF_TO_MARKDOWN_V2_ACCOUNT_BILLING_ENABLED"
 // V2 job's reservation is tied to. The job must be submitted under this ID so
 // the job ledger can settle the reservation.
 const LocalOCRV2DispatchID = "billing_ocrv2_dispatch_id"
+
+// A reservation failure that is not a BillingError may carry database or driver
+// detail, so the client gets only this. The code is deliberately not
+// BILLING_ERROR, which the frontend treats as a usage limit.
+const (
+	ocrV2BillingUnavailableCode    = "BILLING_UNAVAILABLE"
+	ocrV2BillingUnavailableMessage = "Unable to process request."
+)
 
 // OCRV2AccountBillingEnabled reports whether signed-in V2 job billing is on.
 func OCRV2AccountBillingEnabled() bool {
@@ -66,7 +76,8 @@ func UseJobReservation(tool Tool) fiber.Handler {
 		dispatchID := uuid.NewString()
 		reservation, err := Default.ReserveWithTaskID(identityID, tool, pages, images, c.Path(), OCRV2ReservationTaskID(dispatchID))
 		if err != nil {
-			log.Printf("[BILLING] V2 job reserve failed user=%s tool=%s path=%s err=%v", identityID, tool.Name, c.Path(), err)
+			safeErr := ai.ScrubSecrets(parsers.MaskSensitiveText(err.Error()))
+			log.Printf("[BILLING] V2 job reserve failed user=%s tool=%s path=%s err=%s", identityID, tool.Name, c.Path(), safeErr)
 			idempotency.Release(c, nil)
 			var berr *BillingError
 			if errors.As(err, &berr) {
@@ -74,8 +85,8 @@ func UseJobReservation(tool Tool) fiber.Handler {
 				return c.Status(fiber.StatusTooManyRequests).JSON(berr)
 			}
 			return c.Status(fiber.StatusPaymentRequired).JSON(fiber.Map{
-				"code":    "QUOTA_EXCEEDED",
-				"message": err.Error(),
+				"code":    ocrV2BillingUnavailableCode,
+				"message": ocrV2BillingUnavailableMessage,
 			})
 		}
 		if strings.TrimSpace(reservation.ID) == "" {
