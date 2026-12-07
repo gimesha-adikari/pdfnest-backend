@@ -58,8 +58,9 @@ func UseJobReservation(tool Tool) fiber.Handler {
 
 		pages, images, err := EstimateFromRequest(c, tool)
 		if err != nil {
+			// A refused V2 create frees its key, whatever the reason.
 			idempotency.Release(c, nil)
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+			return estimateFailed(c, tool, "user="+identityID, err)
 		}
 
 		dispatchID := uuid.NewString()
