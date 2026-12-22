@@ -126,12 +126,7 @@ func main() {
 	}
 
 	app.Use(middleware.BrowserOriginGuard(allowedOrigins))
-	app.Use(cors.New(cors.Config{
-		AllowOrigins:     allowedOrigins,
-		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Platen-Fingerprint,Idempotency-Key,X-Request-ID",
-		AllowMethods:     "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-		AllowCredentials: true,
-	}))
+	app.Use(cors.New(corsConfig(allowedOrigins)))
 
 	app.Use(logger.New(logger.Config{
 		Format: "[${time}] ${status} - ${method} ${path} (${latency})\n",
